@@ -100,7 +100,7 @@ Option with the arrows and Backspace move and delete like on the Mac, held keys 
 clipboard goes both ways.
 
 **Context strip**: under the session's header, the pull requests, Slack threads and Jira issues the
-session deals with: links anywhere in its transcript, plus a task folder's issue and the PRs of its
+session deals with: links in what you and Claude wrote (not in what tools returned, such as a Slack search), plus a task folder's issue and the PRs of its
 branches. A PR shows `#number`, its state as one letter (O open, D draft, M merged, C closed), CI, review and comments (repo and title on hover); a Slack thread its
 channel and author; a Jira issue its status (Slack and Jira details come from the Today panel). One
 line while there is at most one of each, a line per kind once there are more. A click, or a click on
