@@ -250,6 +250,12 @@ const handler = (req, res) => {
       json(res, 200, { items });
       return;
     }
+    if (path === '/browser/actions') {                                // "Start task in claude-box" clicks in Slack (long poll)
+      if (!browser.enabled()) { json(res, 404, { error: 'The browser is off' }); return; }
+      const wait = Math.max(0, Math.min(30, parseInt(new URL(req.url, 'http://x').searchParams.get('wait') || '0', 10) || 0));
+      browser.takeActions(wait).then((a) => json(res, 200, { actions: a }));
+      return;
+    }
     if (path === '/browser/focus' && req.method === 'POST') {           // the Browser tab shows this session's window, or the shared one
       if (!browser.enabled()) { json(res, 404, { error: 'The browser is off' }); return; }
       readJson(req, 1024, (o) => { browser.focus(o && o.id).then((r) => json(res, 200, r), (e) => json(res, 400, { error: e.message })); });

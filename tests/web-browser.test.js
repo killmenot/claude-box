@@ -100,3 +100,17 @@ test('a Slack permalink opens in the web app (no "Launching…" page) once the t
   assert.strictEqual(b.slackWebUrl(p, ''), null, 'no team id yet: the permalink itself');
   assert.strictEqual(b.slackWebUrl('https://app.slack.com/client/T1/C1', T), null);
 });
+
+test('"Start task in claude-box" clicks from Slack: only Slack links, handed out once, a waiting launcher wakes', async () => {
+  b._slackAction(JSON.stringify({ action: 'task', url: 'https://acme.slack.com/archives/C0456EFGH/p1795610923135229', title: 'Deploy\nfailed' }));
+  b._slackAction(JSON.stringify({ action: 'quick', url: 'https://evil.example/archives/C1/p1' }));      // not Slack
+  b._slackAction(JSON.stringify({ action: 'rm -rf', url: 'https://acme.slack.com/archives/C1/p1' }));  // not an action
+  b._slackAction('not json');
+  const got = await b.takeActions(0);
+  assert.deepStrictEqual(got.map((a) => [a.action, a.title]), [['task', 'Deploy failed']]);
+  assert.deepStrictEqual(await b.takeActions(0), [], 'handed out once');
+  const waiting = b.takeActions(5);
+  b._slackAction(JSON.stringify({ action: 'quick', url: 'https://app.slack.com/client/T1/C1/thread/C1-1.2', title: 'x' }));
+  assert.strictEqual((await waiting).length, 1);
+  assert.ok(fs.readFileSync(path.join(__dirname, '..', 'scripts', 'browser-slack.js'), 'utf8').includes('isTrusted'), 'only real clicks count');
+});

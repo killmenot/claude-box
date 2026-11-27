@@ -156,6 +156,37 @@ function ensure() {
 // gives it Chromium's own list with "Google Chrome" added, like Google's build. Google Chrome itself
 // has no Linux build for ARM, so it cannot simply be installed here. CB_BROWSER_BRAND=0 turns it off.
 let brander = null, brandMeta = null, bsend = null;
+// "Start task in claude-box" in Slack: browser-slack.js runs in an isolated world of every page (it
+// does nothing outside app.slack.com) and calls the cbClaudeBox binding, which only that world has
+const SLACK_WORLD = 'claude-box';
+const SLACK_SCRIPT = (() => {
+  try { return 'var CB_SLACK_HOST = ' + JSON.stringify(process.env.CB_SLACK_HOST || 'app.slack.com') + ';\n' + fs.readFileSync(path.join(__dirname, 'browser-slack.js'), 'utf8'); }
+  catch (_) { return ''; }
+})();
+const slackActions = [], slackWaiters = [];
+// a click in Slack: {action: 'task'|'quick', url, title}; handed to the launcher that asks next
+function slackAction(payload) {
+  let o; try { o = JSON.parse(String(payload)); } catch (_) { return; }
+  if (!o || !/^(task|quick)$/.test(o.action)) return;
+  let u; try { u = new URL(String(o.url || '')); } catch (_) { return; }
+  if (u.protocol !== 'https:' || !/(^|\.)slack\.com$/.test(u.hostname)) return;
+  const a = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), action: o.action, url: u.href,
+    title: String(o.title || '').replace(/[\u0000-\u001f]+/g, ' ').trim().slice(0, 120), at: Date.now() };
+  const w = slackWaiters.shift();
+  if (w) w([a]); else slackActions.push(a);
+  log('slack:', a.action);
+}
+// GET /browser/actions: the clicks not handled yet, waiting up to `wait` seconds for one
+function takeActions(wait) {
+  const now = Date.now();
+  while (slackActions.length && now - slackActions[0].at > 120000) slackActions.shift();   // stale: nobody was there
+  if (slackActions.length || !wait) return Promise.resolve(slackActions.splice(0));
+  return new Promise((res) => {
+    const w = (a) => { clearTimeout(t); res(a); };
+    const t = setTimeout(() => { const i = slackWaiters.indexOf(w); if (i >= 0) slackWaiters.splice(i, 1); res([]); }, Math.min(30, wait) * 1000);
+    slackWaiters.push(w);
+  });
+}
 const pageSessions = new Map();     // targetId -> DevTools session of that page (for the clipboard)
 function chromeMeta(own, fullList, full) {
   const add = (list, version) => {
@@ -186,6 +217,7 @@ async function brandAsChrome() {
   ws.onmessage = async (m) => {
     let o; try { o = JSON.parse(m.data); } catch (_) { return; }
     if (o.id && pend.has(o.id)) { pend.get(o.id)(o.result || {}); pend.delete(o.id); return; }
+    if (o.method === 'Runtime.bindingCalled' && o.params && o.params.name === 'cbClaudeBox') { slackAction(o.params.payload); return; }
     if (o.method !== 'Target.attachedToTarget') return;
     const { sessionId, targetInfo } = o.params;
     // a new tab or popup a page opened arrives twice: here under its opener and at the top level.
@@ -195,6 +227,12 @@ async function brandAsChrome() {
       return;
     }
     if (targetInfo.type === 'page') pageSessions.set(targetInfo.targetId, sessionId);
+    if (targetInfo.type === 'page' && SLACK_SCRIPT) {
+      send('Page.enable', {}, sessionId);
+      send('Runtime.enable', {}, sessionId);                                     // the binding reaches only an enabled Runtime
+      send('Runtime.addBinding', { name: 'cbClaudeBox', executionContextName: SLACK_WORLD }, sessionId);
+      send('Page.addScriptToEvaluateOnNewDocument', { source: SLACK_SCRIPT, worldName: SLACK_WORLD, runImmediately: true }, sessionId);
+    }
     // sent in order without waiting for the answers: the target runs them before it resumes, and a tab
     // window.open() made answers only once it runs (waiting here would hold it, and its opener, 10 s)
     if (brandMeta) send('Network.setUserAgentOverride', { userAgent: ua, userAgentMetadata: brandMeta }, sessionId);
@@ -570,4 +608,4 @@ function stop() {
   for (const k of ['vnc', 'chrome', 'xvfb']) { const p = procs[k]; if (p) try { p.kill('SIGTERM'); } catch (_) {} }
 }
 
-module.exports = { enabled, ensure, status, serve, upgrade, stop, resize, clipboardGet, clipboardPaste, openUrl, focus, closeWindows, setKeyResolver, slackWebUrl, _bridge, chromeMeta, CDP_PORT, SESSION_PORT, VNC_SOCK, PROFILE };
+module.exports = { enabled, ensure, status, serve, upgrade, stop, resize, clipboardGet, clipboardPaste, openUrl, focus, closeWindows, setKeyResolver, takeActions, _slackAction: slackAction, slackWebUrl, _bridge, chromeMeta, CDP_PORT, SESSION_PORT, VNC_SOCK, PROFILE };

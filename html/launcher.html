@@ -5103,7 +5103,7 @@ function jiraItem(i){
 }
 function jiraMatch(i, ql){ return !ql || (i.key+' '+i.title).toLowerCase().indexOf(ql)>=0; }
 function openTaskDialog(){
-  $('taskd').classList.add('on'); $('tq').value=''; $('tname').value=''; TD.found=null; TD.foundQ=''; TD.pick=null; TD.hl=0; TD.starting=false;
+  $('taskd').classList.add('on'); $('tq').value=''; $('tname').value=''; TD.found=null; TD.foundQ=''; TD.pick=null; TD.hl=0; TD.starting=false; TD.slack=null;
   TDR=[]; $('tdrq').value=''; repoPop(false);
   renderTaskDialog(); $('tname').focus();
   fetch('panel').then(function(r){ return r.json(); }).then(function(o){
@@ -5198,7 +5198,8 @@ function tdSummary(){
   if(!name){ s.textContent='Name the session to start it'; return; }
   var n=TDR.length;
   s.innerHTML=(n?n+' repositor'+(n>1?'ies':'y')+', a worktree each on the task\'s branch':'No repositories yet (you can add them later)')+
-    (p&&p.key?' · <code>/jira-check '+esc(p.key)+'</code> goes into the message box':'');
+    (p&&p.key?' · <code>/jira-check '+esc(p.key)+'</code> goes into the message box':'')+
+    (TD.slack?' · the Slack thread goes into the message box':'');
 }
 // ---- repositories: a field that opens a list with checkboxes; selected first, then the repos already
 // in the workspace (repos/), then everything this GitHub account can reach
@@ -5264,6 +5265,7 @@ function tdStart(){
   var body={key:p.key||'', title:name, url:p.url||''};
   var extra=p.create?'First create a Jira issue for this task with the summary “'+name+
     '” (in the project my recent issues are in; ask me if that is unclear), tell me its key, then continue.':'';
+  if(TD.slack) extra=(extra?extra+'\n\n':'')+'The task comes from this Slack thread; read it first with the Slack tools: '+TD.slack;
   body.repos=TDR.map(function(r){ return r.url?{url:r.url}:r.name; });
   TD.starting=true; $('tdgo').disabled=true; repoPop(false);
   $('tdsum').textContent='Creating the task folder'+(TDR.length?' and the worktrees (a repository used for the first time is cloned first, that can take a while)':'')+'…';
@@ -5296,14 +5298,38 @@ document.addEventListener('keydown', function(e){
   if(!$('tdrepos').classList.contains('hidden')) repoPop(false); else closeTaskDialog();     // the repo list first
 }, true);
 // New temp session: a fresh folder /workspace/tmp/<date-time>, a chat there
-$('tmpbtn').addEventListener('click', function(){
+function newTempSession(title, prompt){
   var d=new Date(), z=function(n){ return (n<10?'0':'')+n; };
   var name=d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate())+'-'+z(d.getHours())+z(d.getMinutes())+'-'+Math.random().toString(36).slice(2,5);
-  wsPost('mkdir',{name:'tmp', dir:''}).catch(function(){})                       // already there: fine
+  return wsPost('mkdir',{name:'tmp', dir:''}).catch(function(){})                // already there: fine
     .then(function(){ return wsPost('mkdir',{name:name, dir:'tmp'}); })
-    .then(function(o){ if(CHAT_ON) newChat(o.path); else newConsole(); })
+    .then(function(o){
+      if(!CHAT_ON){ newConsole(); return; }
+      newChat(o.path, title);
+      var p=PANES[ACTIVE]; if(prompt && p && p.ta){ p.ta.value=prompt; send(p); }
+    })
     .catch(function(err){ alert('Could not create the temp folder: '+err.message); });
-});
+}
+$('tmpbtn').addEventListener('click', function(){ newTempSession(); });
+// "Start task in claude-box…" / "Quick session in claude-box" in Slack (the box browser, see
+// scripts/browser-slack.js): the server holds the click until a launcher asks; only a launcher that
+// is in front asks, so one click opens one session
+function slackActionRun(a){
+  var title=String(a.title||'').replace(/\s+/g,' ').trim();
+  if(a.action==='quick'){
+    newTempSession('Slack: '+(title||'thread').slice(0,60),
+      'Read this Slack thread with the Slack tools and tell me briefly what it is about and what is asked of me: '+a.url);
+    return;
+  }
+  openTaskDialog(); TD.slack=a.url; $('tname').value=title.slice(0,80); renderTaskDialog(); $('tname').focus();
+}
+function slackPoll(){
+  if(!BROWSER_ON || document.visibilityState!=='visible'){ setTimeout(slackPoll, 3000); return; }
+  fetch('browser/actions?wait=25').then(function(r){ return r.ok?r.json():{actions:[]}; })
+    .then(function(o){ (o.actions||[]).forEach(slackActionRun); setTimeout(slackPoll, 200); },
+      function(){ setTimeout(slackPoll, 5000); });
+}
+setTimeout(slackPoll, 2000);
 
 // deep link: /?task=PROJ-123&title=…&url=…&repos=a,b&text=… (from a task tracker, a bookmarklet, anything)
 // Such a link can come from any site, so it never acts on its own: the user sees what it would
