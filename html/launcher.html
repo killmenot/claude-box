@@ -469,6 +469,8 @@
   code{font-family:var(--mono);font-size:.88em;background:var(--codebg);border-radius:5px;padding:.1em .35em}
   pre{font-family:var(--mono);font-size:13px;line-height:1.5;background:var(--codebg);border-radius:10px;padding:12px 14px;
       overflow-x:auto;margin:.7em 0;white-space:pre} pre code{background:none;padding:0;font-size:inherit}
+  /* code blocks in the chat fit the column: long lines wrap (a long word or URL breaks too), no side scroll */
+  .msg pre, .codeblk pre{white-space:pre-wrap;overflow-wrap:anywhere;overflow-x:visible}
   /* a copy icon in the top-right corner of every code block (added by decorateCode) */
   .cbcode{position:relative;margin:.7em 0}
   .cbcode>pre{margin:0}
