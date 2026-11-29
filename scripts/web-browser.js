@@ -27,7 +27,16 @@ const HOME = process.env.HOME || '/home/node';
 const BIN = process.env.CB_CHROMIUM || '/usr/bin/chromium';
 const NOVNC = process.env.CB_NOVNC_DIR || '/opt/novnc';
 const VIEWER = process.env.CB_BROWSER_PAGE || '/usr/local/share/claude-web/browser.html';
-const DISPLAY = process.env.CB_BROWSER_DISPLAY || ':77';
+// Several boxes share the host network namespace (host networking), and X servers bind an
+// ABSTRACT unix socket that is visible across that namespace — two boxes on the same default
+// display would clash (whoever started first wins, the other's browser never starts).
+// Without an explicit CB_BROWSER_DISPLAY, derive a stable display from the instance name.
+const DISPLAY = process.env.CB_BROWSER_DISPLAY || (() => {
+  const n = process.env.CLAUDE_BOX_NAME || '';
+  if (!n) return ':77';
+  let s = 0; for (let i = 0; i < n.length; i++) s += n.charCodeAt(i);
+  return ':' + (50 + s % 40);                       // claude-box-* names map into :50–:89
+})();
 const CDP_PORT = parseInt(process.env.CB_BROWSER_CDP_PORT || '9333', 10);
 const SESSION_PORT = parseInt(process.env.CB_BROWSER_SESSION_PORT || '9334', 10);
 // The virtual screen is as big as a view may get; the VNC picture and the Chromium windows follow the
