@@ -124,11 +124,14 @@ function ensure() {
         listenSessions();
         // fresh boot: no viewer has claimed a key yet — put every window on-screen, otherwise
         // Chromium restores them at their saved (often parked off-screen) bounds and the tab
-        // renders black until the user switches tabs back and forth
-        if (!shown) {
-          try { const all = await windowsNow(); for (const x of all.keys()) await placeWindow(x); }
-          catch (e) { log('place:', e.message); }
-        }
+        // renders black until the user switches tabs back and forth. bsend appears only after
+        // brandAsChrome's websocket opens, so the placement waits for it.
+        if (!shown) (async () => {
+          try {
+            for (let i = 0; i < 50 && !bsend; i++) await sleep(100);
+            if (!shown && bsend) { const all = await windowsNow(); for (const x of all.keys()) await placeWindow(x); }
+          } catch (e) { log('place:', e.message); }
+        })();
         return;
       }
       await sleep(150);
@@ -512,7 +515,7 @@ function serve(req, res, rel) {
   if (p === '' || p === '/') {
     // the viewer page just loaded (a reload included) and nothing has claimed a key yet: place
     // every window on-screen, or the tab renders black over a screen with no window in the clip
-    ensure().then(() => { if (!shown) windowsNow().then((all) => { for (const x of all.keys()) placeWindow(x); }).catch((e) => log('place:', e.message)); }).catch(() => {});
+    connected().then(() => { if (!shown) windowsNow().then((all) => { for (const x of all.keys()) placeWindow(x); }).catch((e) => log('place:', e.message)); }).catch(() => {});
     file = VIEWER;
   }
   else {
