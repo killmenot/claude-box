@@ -20,8 +20,11 @@ Rules for every Claude session in this box. claude-box puts this file at
 
 - To show the user a design, mockup, prototype, chart, diagram or HTML report, write ONE
   self-contained HTML file (inline CSS and JS, images as data: URIs; scripts from public CDNs
-  are fine) in `.artifacts/` of the session folder, then call the `show_artifact` tool
-  (MCP server `claude-box`) with its path and a short title. The web UI opens it next to the chat.
+  are fine) into `.artifacts/` of the CURRENT WORKING DIRECTORY (the session's project folder),
+  then call the `show_artifact` tool (MCP server `claude-box`) with its path — relative to the
+  working directory is fine — and a short title. The web UI opens it next to the chat.
+- If the working directory is a git repo, keep `.artifacts/` out of git: add it to .gitignore
+  once if it is missing.
 - After each change, call `show_artifact` again: every call is a version the user can compare.
 - The page runs sandboxed: it cannot call the box's API or read its cookies, and other files
   next to it are not loaded, so keep everything in the one file.
