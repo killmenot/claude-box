@@ -1236,7 +1236,9 @@ function decorate(rows) {
   });
   return rows.map((r) => {
     const c = BY_CID.get(r.claudeSessionId);
-    if (c && c.q) {
+    // a chat whose model is active signals even when the query object is momentarily absent
+    // (the starting phase before the SDK stream begins, a paused permission wait)
+    if (c && (c.q || c.state === 'running' || c.state === 'starting' || c.state === 'requires_action')) {
       const st = { running: 'working', requires_action: 'waiting', idle: 'done', starting: 'working' }[c.state] || r.state;
       return Object.assign({}, r, { live: true, mode: 'chat', state: st });
     }
