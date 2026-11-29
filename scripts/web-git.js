@@ -9,8 +9,10 @@
 //   POST /git/login/cancel     stop a sign-in in progress
 //   POST /git/logout           sign gh out of github.com
 //   POST /git/identity         {name, email}: who the box commits as (git config --global)
-//   GET  /git/repos            repos this account can clone (own, collaborator, its orgs'), newest push first
+//   GET  /git/repos            repos this account can clone (own, collaborator, its orgs'), newest push first;
+//                              only those of GITHUB_OWNERS when it is set (gh-scope.js)
 const { spawn, execFile } = require('child_process');
+const ghScope = require('./gh-scope');
 
 const HOST = 'github.com';
 const LOGIN_TTL = 15 * 60000;
@@ -129,7 +131,7 @@ async function logout() {
 const REPOS_TTL = 10 * 60000;
 let reposCache = { at: 0, list: null, busy: null };
 async function repos(force) {
-  if (!force && reposCache.list && Date.now() - reposCache.at < REPOS_TTL) return { repos: reposCache.list, at: reposCache.at };
+  if (!force && reposCache.list && Date.now() - reposCache.at < REPOS_TTL) return { repos: reposCache.list.filter((r) => ghScope.inScope(r.name)), at: reposCache.at };
   if (!reposCache.busy) {
     reposCache.busy = run('gh', ['api', '--paginate',
       'user/repos?per_page=100&sort=pushed&affiliation=owner,collaborator,organization_member',
@@ -145,7 +147,7 @@ async function repos(force) {
       return list;
     }).finally(() => { reposCache.busy = null; });
   }
-  return { repos: await reposCache.busy, at: Date.now() };
+  return { repos: (await reposCache.busy).filter((r) => ghScope.inScope(r.name)), at: Date.now() };
 }
 
 module.exports = { status, start, cancel, logout, repos, fillIdentity, setIdentity, seedIdentity };

@@ -1054,6 +1054,7 @@
   .rpsec>summary .n.hot{color:var(--err);font-weight:600}
   .rpsec>summary .via{font:500 9px var(--mono);color:var(--mute);border:1px solid var(--line);border-radius:4px;padding:0 4px;letter-spacing:.02em}
   .rpsec .rpsub{padding:6px 18px 2px;font-size:10.5px;color:var(--mute);font-weight:600;text-transform:uppercase;letter-spacing:.06em}
+  .rpsec .rpsub .rpscope{margin-left:6px;font-weight:400;text-transform:none;letter-spacing:0}
   .rpsec .rpsub2{margin:0}.rpsec .rpsub2>summary{padding:4px 18px;font-size:11.5px;color:var(--slate);cursor:pointer}
   .rpsec>*:last-child{margin-bottom:8px}
   .rpi{position:relative;display:block;margin:1px 8px;padding:6px 30px 6px 10px;border-radius:9px;cursor:pointer}
@@ -5652,7 +5653,9 @@ function rpRender(){
   if(needs.length) h+='<div class="rpneeds" title="Needs me">'+needs.join('')+'</div>';
   var gb='';
   if(d.githubError) gb+='<div class="rpempty" style="color:var(--err)">'+esc(d.githubError)+'</div>';
-  gb+='<div class="rpsub">My PRs</div>'+(mineH.length?mineH.join(''):'<div class="rpempty">no open PRs</div>');
+  // GITHUB_OWNERS of this box (gh-scope.js): every PR list below covers only these owners / repos
+  var scopeH=g.scope?'<span class="rpscope" title="This box shows only PRs of '+esc(g.scope)+' (GITHUB_OWNERS in its env file)">· '+esc(g.scope)+'</span>':'';
+  gb+='<div class="rpsub">My PRs'+scopeH+'</div>'+(mineH.length?mineH.join(''):'<div class="rpempty">no open PRs</div>');
   gb+='<div class="rpsub">Waiting for my review</div>'+(rvH.length?rvH.join(''):'<div class="rpempty">no personal review requests</div>');
   if(teamH.length) gb+='<details class="rpsub2"'+(RP.open.team?' open':'')+' data-sec="team" title="Requested from a team I am in, only in repos with my open PR or 2+ PRs I opened or reviewed in the last 90 days"><summary>+ '+teamH.length+' via teams, in my repos</summary>'+teamH.join('')+'</details>';
   var hotGh=rvH.length+mine.filter(function(p){ return (p.ci==='FAILURE'||p.decision==='CHANGES_REQUESTED') && !(HID['pr:'+p.url] && HID['pr:'+p.url].sig===sigPr(p)); }).length;

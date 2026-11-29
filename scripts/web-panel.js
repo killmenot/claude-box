@@ -10,6 +10,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
+const ghScope = require('./gh-scope');
 
 const HOME = process.env.HOME || '/home/node';
 const WS_ROOT = process.env.WORKSPACE_DIR || '/workspace';
@@ -41,15 +42,21 @@ function init(o) { if (o && o.getSdk) getSdk = o.getSdk; if (o && o.wire) wireMo
 // ---------------------------------------------------------------- GitHub (direct)
 // team review requests count only in repos I work in: where I opened or reviewed a PR lately
 const ACTIVE_DAYS = 90;
-const gql = (since) => `query {
-  viewer { login pullRequests(first: 40, states: OPEN, orderBy: {field: UPDATED_AT, direction: DESC}) { nodes {
-    number title url isDraft updatedAt reviewDecision repository { nameWithOwner }
+// GITHUB_OWNERS (gh-scope.js) narrows every list: the searches get its user:/repo: qualifiers, so the
+// first-N limits are spent on in-scope PRs only, and my own PRs come from a search too (viewer.pullRequests
+// cannot filter by owner); inScope() then checks each result again.
+const MINE_FIELDS = `number title url isDraft updatedAt reviewDecision repository { nameWithOwner }
     comments { totalCount } reviews(last: 1) { nodes { author { login } submittedAt state } }
-    commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } }
-  direct: search(query: "is:pr is:open user-review-requested:@me archived:false -is:draft", type: ISSUE, first: 40) { ...prs }
-  team: search(query: "is:pr is:open review-requested:@me archived:false -is:draft", type: ISSUE, first: 100) { ...prs }
-  authored: search(query: "is:pr author:@me updated:>=${since}", type: ISSUE, first: 100) { ...repos }
-  reviewed: search(query: "is:pr reviewed-by:@me updated:>=${since}", type: ISSUE, first: 100) { ...repos }
+    commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }`;
+const gql = (since, scope) => `query {
+  viewer { login${scope ? '' : ` pullRequests(first: 40, states: OPEN, orderBy: {field: UPDATED_AT, direction: DESC}) { nodes {
+    ${MINE_FIELDS} } }`} }${scope ? `
+  mine: search(query: "is:pr is:open author:@me sort:updated-desc ${scope}", type: ISSUE, first: 40) { nodes { ... on PullRequest {
+    ${MINE_FIELDS} } } }` : ''}
+  direct: search(query: "is:pr is:open user-review-requested:@me archived:false -is:draft${scope ? ' ' + scope : ''}", type: ISSUE, first: 40) { ...prs }
+  team: search(query: "is:pr is:open review-requested:@me archived:false -is:draft${scope ? ' ' + scope : ''}", type: ISSUE, first: 100) { ...prs }
+  authored: search(query: "is:pr author:@me updated:>=${since}${scope ? ' ' + scope : ''}", type: ISSUE, first: 100) { ...repos }
+  reviewed: search(query: "is:pr reviewed-by:@me updated:>=${since}${scope ? ' ' + scope : ''}", type: ISSUE, first: 100) { ...repos }
 }
 fragment repos on SearchResultItemConnection { nodes { ... on PullRequest { repository { nameWithOwner } } } }
 fragment prs on SearchResultItemConnection { nodes { ... on PullRequest {
@@ -59,26 +66,31 @@ function ghRun() {
   if (gh.busy) return gh.busy;
   gh.busy = new Promise((resolve) => {
     const since = new Date(Date.now() - ACTIVE_DAYS * 86400000).toISOString().slice(0, 10);
-    execFile('gh', ['api', 'graphql', '-f', 'query=' + gql(since)], { maxBuffer: 8 << 20, timeout: 30000 }, (e, out, err) => {
+    execFile('gh', ['api', 'graphql', '-f', 'query=' + gql(since, ghScope.qualifiers())], { maxBuffer: 8 << 20, timeout: 30000 }, (e, out, err) => {
       gh.busy = null; gh.at = Date.now();
       if (e) { gh.error = String(err || e.message).trim().slice(0, 300); resolve(); return; }
       try {
         const d = JSON.parse(out).data, me = d.viewer.login;
+        // only PRs of the box's GitHub scope (GITHUB_OWNERS); empty search hits (non-PR items) dropped too
+        const keep = (list) => (list || []).filter((p) => p && p.number && p.repository && ghScope.inScope(p.repository.nameWithOwner));
+        const mineNodes = keep((d.mine || d.viewer.pullRequests).nodes), direct = keep(d.direct.nodes);
         const reviewState = reviewerState();
         const pr = (p) => ({ repo: p.repository.nameWithOwner, number: p.number, title: p.title, url: p.url,
           updated: p.updatedAt, author: p.author && p.author.login, bot: reviewState(p.repository.nameWithOwner, p.number) });
         // a repo is mine with an open PR of mine, or at least 2 PRs I opened or reviewed lately
         const hits = {};
-        for (const p of d.authored.nodes.concat(d.reviewed.nodes)) if (p && p.repository) hits[p.repository.nameWithOwner] = (hits[p.repository.nameWithOwner] || 0) + 1;
+        for (const p of d.authored.nodes.concat(d.reviewed.nodes)) {
+          if (p && p.repository && ghScope.inScope(p.repository.nameWithOwner)) hits[p.repository.nameWithOwner] = (hits[p.repository.nameWithOwner] || 0) + 1;
+        }
         const active = new Set(Object.keys(hits).filter((r) => hits[r] >= 2)
-          .concat(d.viewer.pullRequests.nodes.map((p) => p.repository.nameWithOwner)));
+          .concat(mineNodes.map((p) => p.repository.nameWithOwner)));
         gh.data = {
-          login: me, activeRepos: [...active].sort(),
+          login: me, activeRepos: [...active].sort(), scope: ghScope.label(),
           // review requested from me personally; "team" = only through a team I am in
-          review: d.direct.nodes.filter((p) => p && p.number).map(pr),
-          team: d.team.nodes.filter((p) => p && p.number && active.has(p.repository.nameWithOwner)
-            && !d.direct.nodes.some((x) => x && x.url === p.url)).map(pr),
-          mine: d.viewer.pullRequests.nodes.map((p) => {
+          review: direct.map(pr),
+          team: keep(d.team.nodes).filter((p) => active.has(p.repository.nameWithOwner)
+            && !direct.some((x) => x.url === p.url)).map(pr),
+          mine: mineNodes.map((p) => {
             const roll = p.commits.nodes[0] && p.commits.nodes[0].commit.statusCheckRollup;
             const last = p.reviews.nodes[0];
             return { repo: p.repository.nameWithOwner, number: p.number, title: p.title, url: p.url, draft: p.isDraft,
@@ -500,4 +512,4 @@ function jiraRecent() {
     issues: recent.out ? recent.out.issues : [] };
 }
 
-module.exports = { init, get, refresh, hide, unhideAll, setEvery, inMeeting, runs, run, READ_TOOL, isReadTool, jiraSearch, jiraRecent, cleanIssue };
+module.exports = { init, get, refresh, hide, unhideAll, setEvery, inMeeting, runs, run, READ_TOOL, isReadTool, jiraSearch, jiraRecent, cleanIssue, gql };
