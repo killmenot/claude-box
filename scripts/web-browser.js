@@ -27,7 +27,16 @@ const HOME = process.env.HOME || '/home/node';
 const BIN = process.env.CB_CHROMIUM || '/usr/bin/chromium';
 const NOVNC = process.env.CB_NOVNC_DIR || '/opt/novnc';
 const VIEWER = process.env.CB_BROWSER_PAGE || '/usr/local/share/claude-web/browser.html';
-const DISPLAY = process.env.CB_BROWSER_DISPLAY || ':77';
+// Several boxes share the host network namespace (host networking), and X servers bind an
+// ABSTRACT unix socket that is visible across that namespace — two boxes on the same default
+// display would clash (whoever started first wins, the other's browser never starts).
+// Without an explicit CB_BROWSER_DISPLAY, derive a stable display from the instance name.
+const DISPLAY = process.env.CB_BROWSER_DISPLAY || (() => {
+  const n = process.env.CLAUDE_BOX_NAME || '';
+  if (!n) return ':77';
+  let s = 0; for (let i = 0; i < n.length; i++) s += n.charCodeAt(i);
+  return ':' + (50 + s % 40);                       // claude-box-* names map into :50–:89
+})();
 const CDP_PORT = parseInt(process.env.CB_BROWSER_CDP_PORT || '9333', 10);
 const SESSION_PORT = parseInt(process.env.CB_BROWSER_SESSION_PORT || '9334', 10);
 // The virtual screen is as big as a view may get; the VNC picture and the Chromium windows follow the
@@ -91,7 +100,11 @@ function ensure() {
     fs.mkdirSync(DIR, { recursive: true, mode: 0o700 }); fs.chmodSync(DIR, 0o700);
     const n = DISPLAY.replace(':', '');
     if (!procs.xvfb) {
+      // a hard-killed Xvfb leaves both the lock and the socket behind; Xvfb itself only cleans
+      // up on a clean exit, so a leftover socket would fail every next start with
+      // "server already running"
       try { fs.unlinkSync(`/tmp/.X${n}-lock`); } catch (_) {}
+      try { fs.unlinkSync(`/tmp/.X11-unix/X${n}`); } catch (_) {}
       run('xvfb', 'Xvfb', [DISPLAY, '-screen', '0', `${MAX[0]}x${MAX[1]}x24`, '-nolisten', 'tcp']);
       for (let i = 0; i < 50 && !fs.existsSync(`/tmp/.X11-unix/X${n}`); i++) await sleep(100);
     }
@@ -106,7 +119,18 @@ function ensure() {
         '-noprimary', '-noclipboard']);
     }
     for (let i = 0; i < 100; i++) {
-      if (await sockAlive(VNC_SOCK) && await cdpAlive()) { brandAsChrome().catch((e) => log('brand:', e.message)); listenSessions(); return; }
+      if (await sockAlive(VNC_SOCK) && await cdpAlive()) {
+        brandAsChrome().catch((e) => log('brand:', e.message));
+        listenSessions();
+        // fresh boot: no viewer has claimed a key yet — put every window on-screen, otherwise
+        // Chromium restores them at their saved (often parked off-screen) bounds and the tab
+        // renders black until the user switches tabs back and forth
+        if (!shown) {
+          try { const all = await windowsNow(); for (const x of all.keys()) await placeWindow(x); }
+          catch (e) { log('place:', e.message); }
+        }
+        return;
+      }
       await sleep(150);
     }
     throw new Error('the browser did not start');
