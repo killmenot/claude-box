@@ -1726,6 +1726,17 @@ function buildChat(p){
     p.mic.addEventListener('click', function(){ VOICE.toggle(p); });
     p.langb.textContent=VOICE.label(); p.langb.addEventListener('click', function(){ VOICE.cycleLang(); });
   }
+  // a quick swipe UP anywhere on the composer starts dictation, DOWN stops it (mobile: like the
+  // voice notes in messengers); passive listeners — the gesture never blocks the page's own scroll
+  var swy=null;
+  c.addEventListener('touchstart', function(e){ swy=e.touches[0].clientY; }, {passive:true});
+  c.addEventListener('touchmove', function(e){
+    if(swy==null) return;
+    var dy=swy-e.touches[0].clientY;
+    if(dy>36 && (!VOICE.active || VOICE.active===p)){ VOICE.start(p); swy=null; }
+    else if(dy<-36 && VOICE.active===p){ VOICE.stop(true); swy=null; }
+  }, {passive:true});
+  c.addEventListener('touchend', function(){ swy=null; }, {passive:true});
   p.stopb.addEventListener('click', function(){ wsSend({op:'interrupt', key:p.wire}); });
   if(!p.token) p.ta.placeholder='Message Claude in '+base(p.cwd)+'…';
   renderStatus(p);
