@@ -37,8 +37,15 @@ const DISPLAY = process.env.CB_BROWSER_DISPLAY || (() => {
   let s = 0; for (let i = 0; i < n.length; i++) s += n.charCodeAt(i);
   return ':' + (50 + s % 40);                       // claude-box-* names map into :50–:89
 })();
-const CDP_PORT = parseInt(process.env.CB_BROWSER_CDP_PORT || '9333', 10);
-const SESSION_PORT = parseInt(process.env.CB_BROWSER_SESSION_PORT || '9334', 10);
+// The CDP and session-view ports are per-box too: like the X display, 9333/9334 on the shared
+// host network namespace would collide between boxes — one box would find the OTHER box's
+// chromium alive, skip starting its own, and drive someone else's browser while its own screen
+// stays black. Derived from the instance name (even offsets 9500+, away from the old 9333/9334);
+// CB_BROWSER_CDP_PORT / CB_BROWSER_SESSION_PORT still override.
+const BOXN = process.env.CLAUDE_BOX_NAME || '';
+const BOXPORT = BOXN ? (() => { let s = 0; for (let i = 0; i < BOXN.length; i++) s += BOXN.charCodeAt(i); return 9500 + (s % 200) * 2; })() : 0;
+const CDP_PORT = parseInt(process.env.CB_BROWSER_CDP_PORT || String(BOXPORT || 9333), 10);
+const SESSION_PORT = parseInt(process.env.CB_BROWSER_SESSION_PORT || String(BOXPORT ? BOXPORT + 1 : 9334), 10);
 // The virtual screen is as big as a view may get; the VNC picture and the Chromium windows follow the
 // size of the Browser tab (resize()), so the tab shows the browser 1:1 with no black bars.
 // NOTE: 7680x4320 was tried and REVERTED — on an 8K Xvfb screen Chromium restored every window
