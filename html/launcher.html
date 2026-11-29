@@ -1932,7 +1932,10 @@ function focusActive(){
   if(p.wview){ try{ BFRAME.contentWindow.focus(); BFRAME.contentWindow.cbBrowser.focus(); }catch(e){} return; }
   if(p.cview){ try{ p.cframe.contentWindow.focus(); }catch(e){} return; }
   if(p.tview){ try{ var tw=p.tframe.contentWindow; tw.focus(); var tt=tw.document.querySelector('.xterm-helper-textarea'); if(tt) tt.focus(); }catch(e){} return; }
-  if(p.mode==='chat'){ if(p.ta && innerWidth>760) p.ta.focus(); return; }
+  // autofocus only where a keyboard is expected: a mouse-driven desktop. A coarse pointer
+  // (finger) — phone or tablet — raises the on-screen keyboard on every session switch, which
+  // gets old fast; the user taps the field when they want to type
+  if(p.mode==='chat'){ if(p.ta && innerWidth>760 && !matchMedia('(pointer:coarse)').matches) p.ta.focus(); return; }
   try{ var w=p.iframe.contentWindow; w.focus(); var ta=w.document.querySelector('.xterm-helper-textarea'); if(ta) ta.focus(); }catch(e){}
 }
 function ensureIframe(p){
