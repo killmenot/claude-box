@@ -100,7 +100,11 @@ function ensure() {
     fs.mkdirSync(DIR, { recursive: true, mode: 0o700 }); fs.chmodSync(DIR, 0o700);
     const n = DISPLAY.replace(':', '');
     if (!procs.xvfb) {
+      // a hard-killed Xvfb leaves both the lock and the socket behind; Xvfb itself only cleans
+      // up on a clean exit, so a leftover socket would fail every next start with
+      // "server already running"
       try { fs.unlinkSync(`/tmp/.X${n}-lock`); } catch (_) {}
+      try { fs.unlinkSync(`/tmp/.X11-unix/X${n}`); } catch (_) {}
       run('xvfb', 'Xvfb', [DISPLAY, '-screen', '0', `${MAX[0]}x${MAX[1]}x24`, '-nolisten', 'tcp']);
       for (let i = 0; i < 50 && !fs.existsSync(`/tmp/.X11-unix/X${n}`); i++) await sleep(100);
     }
@@ -115,7 +119,18 @@ function ensure() {
         '-noprimary', '-noclipboard']);
     }
     for (let i = 0; i < 100; i++) {
-      if (await sockAlive(VNC_SOCK) && await cdpAlive()) { brandAsChrome().catch((e) => log('brand:', e.message)); listenSessions(); return; }
+      if (await sockAlive(VNC_SOCK) && await cdpAlive()) {
+        brandAsChrome().catch((e) => log('brand:', e.message));
+        listenSessions();
+        // fresh boot: no viewer has claimed a key yet — put every window on-screen, otherwise
+        // Chromium restores them at their saved (often parked off-screen) bounds and the tab
+        // renders black until the user switches tabs back and forth
+        if (!shown) {
+          try { const all = await windowsNow(); for (const x of all.keys()) await placeWindow(x); }
+          catch (e) { log('place:', e.message); }
+        }
+        return;
+      }
       await sleep(150);
     }
     throw new Error('the browser did not start');
