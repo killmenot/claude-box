@@ -385,6 +385,40 @@ function hide(o) {
 }
 function unhideAll() { writeHidden({}); return { hidden: {} }; }
 
+// ---------------------------------------------------------------- is Jira set up in this box?
+// Yes when the box's Atlassian MCP server is signed in (`claude mcp list` says Connected), or the last
+// Today run had Jira tools (a claude.ai connector counts too). The launcher hides Jira (the panel
+// section, the issue picker of New session) when it is not, and no model run is spent on Jira lookups.
+// `claude mcp list` health-checks every server (seconds), so its answer is cached and refreshed in
+// the background; null = not known yet (the first check is running).
+const JIRA_CHECK_MS = 10 * 60000;
+let jiraMcp = { at: 0, on: null, busy: null };
+// a line of `claude mcp list` for an Atlassian server ("atlassian: …" or "claude.ai Atlassian: …") that is connected
+function mcpListHasJira(out) {
+  return String(out || '').split('\n').some((l) => /^[^:]*atlassian[^:]*:/i.test(l) && /\bConnected\b/.test(l));
+}
+function jiraCheck(force) {
+  if (jiraMcp.busy) return jiraMcp.busy;
+  if (!force && jiraMcp.at && Date.now() - jiraMcp.at < JIRA_CHECK_MS) return Promise.resolve(jiraMcp.on);
+  jiraMcp.busy = new Promise((resolve) => {
+    execFile('claude', ['mcp', 'list'], { encoding: 'utf8', timeout: 60000, maxBuffer: 1 << 20 }, (e, out) => {
+      // a failed run keeps the last answer; it is tried again after JIRA_CHECK_MS
+      if (!e || out) jiraMcp.on = mcpListHasJira(out);
+      else log('jira check failed', e.message);
+      jiraMcp.at = Date.now(); jiraMcp.busy = null;
+      resolve(jiraMcp.on);
+    });
+  });
+  return jiraMcp.busy;
+}
+// true / false / null (not known yet); never waits for the check
+function jiraOn(snap) {
+  if (!jiraMcp.busy && Date.now() - jiraMcp.at >= JIRA_CHECK_MS) jiraCheck();
+  const s = snap === undefined ? readSnapshot() : snap;
+  if (s && s.sources && s.sources.jira === true) return true;
+  return jiraMcp.on;
+}
+
 // ---------------------------------------------------------------- API
 async function get() {
   agent.lastView = Date.now();
@@ -393,7 +427,8 @@ async function get() {
   const ev = everyMin(), due = !snap || (ev > 0 && Date.now() - Date.parse(snap.at) > ev * 60000);
   if (ENABLED && due && !agent.running && Date.now() - agent.lastRun > 60000) agentRun(snap ? 'stale' : 'first');
   return { enabled: ENABLED, github: gh.data, githubError: gh.error, githubAt: gh.at ? new Date(gh.at).toISOString() : null,
-    agent: snap, agentRunning: !!agent.running, agentError: agent.error, agentNow: agent.current ? runSummary(agent.current) : null, every: everyMin(), hidden: readHidden() };
+    agent: snap, agentRunning: !!agent.running, agentError: agent.error, agentNow: agent.current ? runSummary(agent.current) : null, every: everyMin(), hidden: readHidden(),
+    jira: jiraOn(snap) };
 }
 async function refresh(what) {
   agent.lastView = Date.now();
@@ -482,6 +517,7 @@ async function jiraRun(label, prompt, max) {
 }
 async function jiraSearch(text) {
   text = String(text || '').trim().slice(0, 200);
+  if (jiraOn() === false) return { connected: false, issues: [] };     // no model run for a box without Jira
   if (!text) return { connected: true, issues: [] };
   const hit = jiraCache.get(text.toLowerCase());
   if (hit && Date.now() - hit.at < JIRA_TTL) return hit.out;
@@ -499,6 +535,7 @@ async function jiraSearch(text) {
 const RECENT_TTL = 15 * 60000;
 let recent = { at: 0, out: null, busy: null };
 function jiraRecent() {
+  if (jiraOn() === false) return { at: null, refreshing: false, connected: false, issues: [] };
   const fresh = recent.out && Date.now() - recent.at < RECENT_TTL;
   if (!fresh && !recent.busy) {
     recent.busy = jiraRun('Jira: recent issues', 'List Jira issues for a quick picker: the projects of the issues assigned to me ' +
@@ -512,4 +549,4 @@ function jiraRecent() {
     issues: recent.out ? recent.out.issues : [] };
 }
 
-module.exports = { init, get, refresh, hide, unhideAll, setEvery, inMeeting, runs, run, READ_TOOL, isReadTool, jiraSearch, jiraRecent, cleanIssue, gql };
+module.exports = { init, get, refresh, hide, unhideAll, setEvery, inMeeting, runs, run, READ_TOOL, isReadTool, jiraSearch, jiraRecent, jiraCheck, jiraOn, mcpListHasJira, cleanIssue, gql };

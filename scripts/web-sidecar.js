@@ -345,6 +345,7 @@ const handler = (req, res) => {
           } else delete cfg.mcpServers.atlassian;
           writeJ(claudeJsonFile, cfg);
           writeJ(require('path').join(homeDir, '.claude', 'web-integrations.json'), { atlassian: o.atlassian });
+          if (panel && panel.jiraCheck) panel.jiraCheck(true);     // Jira on/off in the launcher follows
           json(res, 200, { ok: true, atlassian: o.atlassian });
         } catch (e) { json(res, 400, { error: String(e.message || e) }); }
       });
@@ -390,7 +391,10 @@ const handler = (req, res) => {
           return;
         }
         if (req.method === 'GET') {
-          execFile('claude', ['mcp', 'list'], { encoding: 'utf8', timeout: 60000, maxBuffer: 1 << 20 }, (e, out) => {
+          // a fresh check (Settings and the wizard ask right after a sign-in); it also updates the
+          // cached answer the launcher uses to show or hide Jira (web-panel.js jiraOn)
+          if (panel && panel.jiraCheck) panel.jiraCheck(true).then((on) => json(res, 200, { connected: !!on }));
+          else execFile('claude', ['mcp', 'list'], { encoding: 'utf8', timeout: 60000, maxBuffer: 1 << 20 }, (e, out) => {
             json(res, 200, { connected: /atlassian: \S+ .*Connected/.test(String(out)) });
           });
           return;

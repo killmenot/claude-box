@@ -24,3 +24,16 @@ test('writes, built-ins and odd names are refused', () => {
     assert.strictEqual(isReadTool(n), false, String(n));
   }
 });
+
+// Jira is shown in the launcher only when it is set up: an Atlassian line of `claude mcp list` that is connected
+test('Jira set up: an Atlassian server in `claude mcp list` that is connected', () => {
+  const { mcpListHasJira } = require('../scripts/web-panel.js');
+  const head = 'Checking MCP server health...\n\ngithub: npx -y @modelcontextprotocol/server-github - ✓ Connected\n';
+  assert.strictEqual(mcpListHasJira(head + 'atlassian: https://mcp.atlassian.com/v1/mcp (HTTP) - ✓ Connected\n'), true);
+  assert.strictEqual(mcpListHasJira(head + 'claude.ai Atlassian: https://mcp.atlassian.com/v1/mcp - ✓ Connected\n'), true);
+  assert.strictEqual(mcpListHasJira(head + 'atlassian: https://mcp.atlassian.com/v1/mcp (HTTP) - ! Needs authentication\n'), false);
+  assert.strictEqual(mcpListHasJira(head + 'atlassian: https://mcp.atlassian.com/v1/mcp (HTTP) - ✗ Failed to connect\n'), false);
+  assert.strictEqual(mcpListHasJira(head), false);                       // removed in Settings, or never added
+  assert.strictEqual(mcpListHasJira(''), false);
+  assert.strictEqual(mcpListHasJira(null), false);
+});

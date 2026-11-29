@@ -1201,8 +1201,7 @@
     <div class="tbody">
       <div class="nlbl">Session name</div>
       <input class="nname" id="tname" placeholder="How this session is called in the sidebar" autocomplete="off" maxlength="120">
-      <div id="tjnote"></div>
-      <div class="nlbl">Jira issue <em id="tqhint">optional · ↑↓ and Enter pick</em></div>
+      <div class="nlbl" id="tjlbl">Jira issue <em id="tqhint">optional · ↑↓ and Enter pick</em></div>
       <div class="picked hidden" id="tpicked"></div>
       <div class="nbox" id="tsearch">
         <div class="nq"><input id="tq" placeholder="Find an issue by key or words" autocomplete="off"></div>
@@ -5169,6 +5168,15 @@ $('raddfrom').addEventListener('submit', function(e){ e.preventDefault(); var f=
 // ===== New session: pick what the session is about (a Jira issue, a new issue, or just a title),
 // then the repositories it works on. Creates tasks/<slug>/ with a worktree of each repo (web-tasks.js)
 // and opens the session there; for a Jira issue the message box gets /jira-check, the user sends it.
+// Is Jira set up in this box (web-panel.js jiraOn: the Atlassian MCP server is signed in, or the Today
+// agent saw Jira tools)? true / false / null = not known yet. When false the launcher shows nothing of
+// Jira: no panel section, no issue picker in New session, no Jira key field in New task.
+var JIRA=null;
+function jiraKnown(v){
+  if(v===undefined) return; JIRA=v;
+  $('taskbtn').title=(v===false?'A session for a topic':'A session for a Jira issue or a topic')+', in its own folder with a worktree of each repository';
+  $('tkey').classList.toggle('hidden', v===false);
+}
 var TD={mine:[], recent:[], recentBusy:false, found:null, foundQ:'', busy:false, connected:null, seq:0, timer:null, poll:null,
         pick:null, hl:0, starting:false};
 // "[ABC-12](https://…/browse/ABC-12)" -> {key:'ABC-12', url:…} (the panel's model writes keys like that)
@@ -5180,11 +5188,11 @@ function jiraMatch(i, ql){ return !ql || (i.key+' '+i.title).toLowerCase().index
 function openTaskDialog(){
   $('taskd').classList.add('on'); $('tq').value=''; $('tname').value=''; TD.found=null; TD.foundQ=''; TD.pick=null; TD.hl=0; TD.starting=false;
   TDR=[]; $('tdrq').value=''; repoPop(false);
-  renderTaskDialog(); $('tname').focus();
+  TD.connected=JIRA; renderTaskDialog(); $('tname').focus();
   fetch('panel').then(function(r){ return r.json(); }).then(function(o){
-    var a=(o&&o.agent)||{}; TD.mine=(a.jira||[]).map(jiraItem); TD.connected=a.sources?!!a.sources.jira:null; renderTaskDialog();
-  }).catch(function(){});
-  loadRecentJira();
+    var a=(o&&o.agent)||{}; jiraKnown(o&&o.jira); TD.connected=JIRA; TD.mine=JIRA===false?[]:(a.jira||[]).map(jiraItem); renderTaskDialog();
+    if(JIRA!==false) loadRecentJira();
+  }).catch(function(){ loadRecentJira(); });
   loadTasks().then(function(){ renderTaskDialog(); });
   if(!GHREPOS) fetch('git/repos').then(function(r){ return r.json(); }).then(function(o){ GHREPOS=o.repos||[]; renderTdRepos(); }, function(){ GHREPOS=[]; renderTdRepos(); });
 }
@@ -5216,16 +5224,16 @@ function queueJiraSearch(){
   }, 800);
 }
 function renderTaskDialog(){
-  $('tjnote').innerHTML=TD.connected===false?'<div class="warn">Jira is not connected (Settings → Jira). '+
-    'You can still start a session from a title.</div>':'';
-  var picked=!!TD.pick;
-  $('tsearch').classList.toggle('hidden', picked); $('tpicked').classList.toggle('hidden', !picked);
+  var noJira=TD.connected===false, picked=!noJira && !!TD.pick;
+  if(noJira) TD.pick=null;
+  $('tjlbl').classList.toggle('hidden', noJira);
+  $('tsearch').classList.toggle('hidden', noJira || picked); $('tpicked').classList.toggle('hidden', !picked);
   $('tqhint').classList.toggle('hidden', picked);
   if(picked){
     var p=TD.pick;
     $('tpicked').innerHTML='<span class="k">'+(p.key?esc(p.key):'New Jira issue')+'</span>'+
       '<span class="t">'+esc(p.key?p.title:'created by the session first thing')+'</span><button type="button" class="linkbtn" id="tchange">Change</button>';
-  } else {
+  } else if(!noJira){
     var q=$('tq').value.trim(), ql=q.toLowerCase(), h='', seen={};
     var mine=TD.mine.filter(function(i){ return jiraMatch(i, ql); });
     mine.forEach(function(i){ seen[i.key]=1; });
@@ -5568,7 +5576,7 @@ function rpToggle(on){
 }
 function rpLoad(refresh){
   return fetch(refresh?'panel/refresh':'panel', {method:refresh?'POST':'GET'}).then(function(r){ return r.ok?r.json():null; })
-    .then(function(d){ if(!d) return; RP.data=d; rpRender(); clearTimeout(RP.timer);
+    .then(function(d){ if(!d) return; RP.data=d; jiraKnown(d.jira); rpRender(); clearTimeout(RP.timer);
       if(d.agentRunning) RP.timer=setTimeout(rpLoad, 5000); }).catch(function(){});
 }
 function hm(iso){ var d=new Date(iso); return isNaN(d)?'':d.toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'}); }
@@ -5693,7 +5701,7 @@ function rpRender(){
   if(teamH.length) gb+='<details class="rpsub2"'+(RP.open.team?' open':'')+' data-sec="team" title="Requested from a team I am in, only in repos with my open PR or 2+ PRs I opened or reviewed in the last 90 days"><summary>+ '+teamH.length+' via teams, in my repos</summary>'+teamH.join('')+'</details>';
   var hotGh=rvH.length+mine.filter(function(p){ return (p.ci==='FAILURE'||p.decision==='CHANGES_REQUESTED') && !(HID['pr:'+p.url] && HID['pr:'+p.url].sig===sigPr(p)); }).length;
   if(d.github) h+=rpSec('gh','Pull requests', mineH.length+' · '+rvH.length+(newMine?' · '+newMine+' new':''), gb, hotGh);   // only when gh is logged in
-  if(on('jira')) h+=rpSec('jira','Jira', jiraH.length, jiraH.join(''), 0, 0, 'MCP');
+  if(d.jira!==false && on('jira')) h+=rpSec('jira','Jira', jiraH.length, jiraH.join(''), 0, 0, 'MCP');
   if(on('slack')) h+=rpSec('slack','Slack', slackH.length, slackH.join(''), 0, 0, 'MCP');
   if(on('gmail') && (a.gmail || a.sources)) h+=rpSec('gmail','Mail', gmailH.length, gmailH.join(''), 0, 0, 'MCP');
   if(h!==RP.html){ RP.html=h; $('rpbody').innerHTML=h; }    // the 2s session tick must not rebuild it under the pointer
@@ -5726,7 +5734,7 @@ function rpAgentLine(d, a){
   var n=d.agentNow, t, dot;
   if(n){ dot='run'; t=n.waiting ? 'waiting for connectors…' : (n.step ? n.step.replace(/^mcp__(?:claude_ai_)?/,'').replace(/__/,': ')+'…' : 'working…'); }
   else { dot=d.agentError?'err':''; t=a.at ? (ago(a.at)==='now'?'just now':ago(a.at)+' ago')+(a.took?' · '+a.took+'s':'')+(a.cost!=null?' · $'+Number(a.cost).toFixed(3):'') : 'no run yet'; }
-  var src=a.sources ? ['calendar','jira','slack','gmail'].map(function(k){ return a.sources[k] ? '<b>✓</b>'+k : '<s>✗</s>'+k; }).join(' ') : '';
+  var src=a.sources ? ['calendar','jira','slack','gmail'].filter(function(k){ return k!=='jira' || d.jira!==false; }).map(function(k){ return a.sources[k] ? '<b>✓</b>'+k : '<s>✗</s>'+k; }).join(' ') : '';
   return '<button class="rpagent" id="rpagent" type="button" title="The agent that collects this panel: click to see its runs">'+
     '<span class="agdot'+(dot?' '+dot:'')+'" style="margin-top:0"></span><span class="t">🤖 Today agent · '+esc(t)+'</span>'+
     (src?'<span class="src">'+src+'</span>':'')+'</button>';
