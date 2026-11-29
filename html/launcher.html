@@ -922,6 +922,10 @@
   .cmdhint{font-size:12.5px;color:var(--slate);margin:0 0 6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .cmdhint b{font:600 12.5px var(--mono);color:var(--ink)}
   .box{border:1px solid var(--line);border-radius:16px;background:var(--panel);box-shadow:0 4px 18px -10px rgba(20,22,40,.25);padding:10px 12px 8px}
+  .box .clearbtn{position:absolute;top:-10px;right:12px;width:22px;height:22px;border-radius:50%;border:1px solid var(--line);
+    background:var(--panel);color:var(--mute);font:12px/20px var(--sans);text-align:center;cursor:pointer;display:none;padding:0}
+  .box .clearbtn.on{display:block}
+  .box .clearbtn:hover{color:var(--err);border-color:var(--err)}
   .box:focus-within{border-color:var(--focus)}
   .box textarea{width:100%;border:0;outline:none;resize:none;font:15px/1.5 var(--sans);color:var(--ink);background:transparent;max-height:40vh;min-height:26px;padding:2px 2px}
   .box .bar{display:flex;align-items:center;gap:8px;margin-top:4px;font-size:12.5px;color:var(--mute)}
@@ -1645,6 +1649,7 @@ var VOICE=(function(){
     try{ r && r.stop(); }catch(_){}
   };
   V.toggle=function(p){ if(V.active===p) V.stop(true); else V.start(p); };
+  V.reset=function(){ V.base=''; V.finals=''; };   // the composer was cleared mid-dictation: nothing to append to
   // another browser tab or a minimized window: stop listening (what was said stays in the composer)
   document.addEventListener('visibilitychange', function(){ if(document.hidden && V.active) V.stop(true); });
   return V;
@@ -1673,6 +1678,7 @@ function buildChat(p){
     '<div class="composer"><div class="wrap"><div class="agbar hidden"></div><div class="banners"></div><div class="perms"></div>'+
     '<div class="box"><div class="voice"><span class="bars"><i></i><i></i><i></i><i></i></span><span class="txt">Listening…</span></div>'+
     '<div class="cmdpop hidden" role="listbox"></div><div class="cmdhint hidden"></div>'+
+    '<button class="clearbtn" type="button" title="Clear the input" aria-label="Clear the input">✕</button>'+
     '<div class="atts"></div><textarea rows="1" placeholder="Message Claude…  ( / for commands )"></textarea>'+
     '<div class="bar"><button class="attbtn" type="button" title="Attach files — or paste / drop them here"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.4 11.1l-8.5 8.5a5.5 5.5 0 0 1-7.8-7.8l8.5-8.5a3.7 3.7 0 0 1 5.2 5.2l-8.5 8.5a1.8 1.8 0 0 1-2.6-2.6l7.8-7.8"/></svg></button>'+
     '<input type="file" multiple hidden>'+
@@ -1695,6 +1701,7 @@ function buildChat(p){
   p.banners=c.querySelector('.banners'); p.permsEl=c.querySelector('.perms'); p.agbar=c.querySelector('.agbar');
   p.r={tools:{}, live:[], seen:{}};
   function grow(){ p.ta.style.height='auto'; p.ta.style.height=Math.min(p.ta.scrollHeight, innerHeight*0.4)+'px';
+    if(p.clearb) p.clearb.classList.toggle('on', !!p.ta.value.trim());
     canSend(p); }
   p.files=[]; p.attsEl=c.querySelector('.box .atts'); p.fileIn=c.querySelector('input[type=file]');
   c.querySelector('.attbtn').addEventListener('click', function(){ p.fileIn.click(); });
@@ -1721,6 +1728,13 @@ function buildChat(p){
     else if(e.key==='Escape' && (p.state==='running'||p.state==='requires_action')){ e.preventDefault(); wsSend({op:'interrupt', key:p.wire}); }
   });
   p.go.addEventListener('click', function(){ VOICE.stop(true); send(p); });
+  p.clearb=c.querySelector('.clearbtn');
+  p.clearb.addEventListener('click', function(){
+    p.ta.value=''; p.voiced=''; p.lastInterim='';
+    if(VOICE.active===p) VOICE.reset();                 // cleared mid-dictation: nothing old to append to
+    p.ta.dispatchEvent(new Event('input'));
+    p.ta.focus();
+  });
   p.mic=c.querySelector('.micbtn'); p.voiceEl=c.querySelector('.voice'); p.langb=c.querySelector('.langbtn');
   if(p.mic){
     p.mic.addEventListener('click', function(){ VOICE.toggle(p); });
