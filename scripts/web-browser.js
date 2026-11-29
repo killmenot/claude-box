@@ -509,7 +509,12 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
 function serve(req, res, rel) {
   let p; try { p = decodeURIComponent(String(rel || '').split('?')[0]); } catch (_) { p = ''; }
   let file;
-  if (p === '' || p === '/') file = VIEWER;
+  if (p === '' || p === '/') {
+    // the viewer page just loaded (a reload included) and nothing has claimed a key yet: place
+    // every window on-screen, or the tab renders black over a screen with no window in the clip
+    ensure().then(() => { if (!shown) windowsNow().then((all) => { for (const x of all.keys()) placeWindow(x); }).catch((e) => log('place:', e.message)); }).catch(() => {});
+    file = VIEWER;
+  }
   else {
     const abs = path.resolve(NOVNC, '.' + path.posix.normalize('/' + p));
     if (!abs.startsWith(NOVNC + path.sep)) { res.writeHead(403); res.end(); return; }
