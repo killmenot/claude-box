@@ -26,6 +26,12 @@ const ROOT = process.env.WORKSPACE_DIR || '/workspace';
 const REPOS = path.join(ROOT, 'repos');
 const TASKS = path.join(ROOT, 'tasks');
 const META = '.task.json';
+// base repos are fetched in the background every SYNC_MIN minutes; a new worktree skips its own fetch
+// when the base was fetched within FETCH_FRESH_MIN (a fetch of a big repo takes seconds, and the task's
+// branch then starts from an origin/<default> at most that old). 0 = always fetch first.
+const SYNC_MIN = Math.max(1, parseInt(process.env.WEB_REPOS_SYNC_MIN || '15', 10) || 15);
+const FETCH_FRESH_MIN = Math.max(0, parseFloat(process.env.WEB_TASKS_FETCH_FRESH_MIN || String(SYNC_MIN + 1)) || 0);
+const log = (...a) => console.log('[tasks]', ...a);
 
 function git(args, opts) {
   opts = opts || {};
@@ -136,23 +142,37 @@ async function defaultBranch(base) {
 
 // a worktree of repos/<repo> at dir on `branch`: the branch if the base has it (reopen, or a
 // branch pushed by someone), otherwise a new one from the base's freshest origin/<default>.
+// seconds since the base repo's last fetch (FETCH_HEAD is rewritten by every fetch); Infinity = never
+function fetchAge(base) {
+  try { return (Date.now() - fs.statSync(path.join(base, '.git', 'FETCH_HEAD')).mtimeMs) / 1000; } catch (_) { return Infinity; }
+}
 async function cutClone(repo, dir, branch) {
   const base = path.join(REPOS, safeName(repo));
   if (!isRepo(base)) throw new Error('base repo not found: repos/' + repo);
+  const t0 = Date.now(), took = [];
+  const step = (name) => { took.push(name + ' ' + ((Date.now() - (step.at || t0)) / 1000).toFixed(1) + 's'); step.at = Date.now(); };
   await gitOk(['-C', base, 'worktree', 'prune']);                                   // forget removed folders
-  await gitOk(['-C', base, 'fetch', '-q', '--prune', 'origin'], { timeout: 120000 }); // best effort (needs creds)
+  const age = fetchAge(base);
+  if (!(FETCH_FRESH_MIN > 0 && age < FETCH_FRESH_MIN * 60)) {
+    await gitOk(['-C', base, 'fetch', '-q', '--prune', 'origin'], { timeout: 120000 }); // best effort (needs creds)
+    step('fetch');
+  } else { step('fetch skipped (' + Math.round(age) + 's old)'); }
+  let out;
   if (await gitOk(['-C', base, 'rev-parse', '--verify', '-q', 'refs/heads/' + branch])) {
     await git(['-C', base, 'worktree', 'add', '-q', dir, branch]);
-    return { name: repo, branch, base: 'saved' };
-  }
-  if (await gitOk(['-C', base, 'rev-parse', '--verify', '-q', 'refs/remotes/origin/' + branch])) {
+    out = { name: repo, branch, base: 'saved' };
+  } else if (await gitOk(['-C', base, 'rev-parse', '--verify', '-q', 'refs/remotes/origin/' + branch])) {
     await git(['-C', base, 'worktree', 'add', '-q', '--track', '-b', branch, dir, 'origin/' + branch]);
-    return { name: repo, branch, base: 'origin/' + branch };
+    out = { name: repo, branch, base: 'origin/' + branch };
+  } else {
+    const def = await defaultBranch(base);
+    const from = (await gitOut(['-C', base, 'rev-parse', '--verify', '-q', 'origin/' + def])) || (await git(['-C', base, 'rev-parse', 'HEAD']));
+    await git(['-C', base, 'worktree', 'add', '-q', '--no-track', '-b', branch, dir, from]);
+    out = { name: repo, branch, base: 'origin/' + def };
   }
-  const def = await defaultBranch(base);
-  const from = (await gitOut(['-C', base, 'rev-parse', '--verify', '-q', 'origin/' + def])) || (await git(['-C', base, 'rev-parse', 'HEAD']));
-  await git(['-C', base, 'worktree', 'add', '-q', '--no-track', '-b', branch, dir, from]);
-  return { name: repo, branch, base: 'origin/' + def };
+  step('worktree');
+  log(path.basename(path.dirname(dir)) + ':', repo, took.join(', '), '= ' + ((Date.now() - t0) / 1000).toFixed(1) + 's');
+  return out;
 }
 
 // tasks/<slug>/CLAUDE.md: what the folder is and how to work in it. Rewritten when the repos change,
@@ -224,14 +244,20 @@ async function open(o) {
   };
   writeMeta(dir, meta);
   const want = (Array.isArray(o.repos) ? o.repos : []).filter(Boolean).slice(0, 10);
-  const errors = [];
-  for (const w of want) {
+  const errors = [], t0 = Date.now();
+  // all repos at once (each is a clone, a fetch and a checkout: seconds apiece); the order kept
+  const done = await Promise.all(want.map(async (w) => {
     const label = typeof w === 'object' ? String(w.url || '') : String(w);
     try {
-      const r = typeof w === 'object' ? await ensureBase(w.url) : String(w);
-      meta.repos.push(await cutClone(r, path.join(dir, safeName(r)), slug));
-    } catch (e) { errors.push(label + ': ' + e.message); }
-  }
+      const t = Date.now(), byUrl = typeof w === 'object';
+      const r = byUrl ? await ensureBase(w.url) : String(w);
+      if (byUrl && Date.now() - t > 500) log(slug + ':', r, 'cloned into repos/ in ' + ((Date.now() - t) / 1000).toFixed(1) + 's');
+      return await cutClone(r, path.join(dir, safeName(r)), slug);
+    } catch (e) { errors.push(label + ': ' + e.message); return null; }
+  }));
+  // two picks of one repo (by name and by URL) make one worktree; the second fails as "already exists"
+  for (const r of done) if (r) meta.repos.push(r);
+  if (want.length) log(slug + ':', want.length + ' repo(s) ready in ' + ((Date.now() - t0) / 1000).toFixed(1) + 's' + (errors.length ? ', ' + errors.length + ' failed' : ''));
   writeMeta(dir, meta); writeGuide(dir, meta);
   return Object.assign({ created: true, errors }, await describe(dir, meta));
 }
@@ -332,7 +358,6 @@ function forget(slug) {
 
 // Keep repos/ fresh: fetch every base repo, and fast-forward its checked-out default branch when
 // nothing is changed there (nobody should work in repos/, but do not clobber it if someone did).
-const SYNC_MIN = Math.max(1, parseInt(process.env.WEB_REPOS_SYNC_MIN || '15', 10) || 15);
 let syncing = false;
 async function syncBases() {
   if (syncing) return; syncing = true;

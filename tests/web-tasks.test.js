@@ -126,3 +126,29 @@ test('repos/ stays fresh: fetch + fast-forward of the default branch; a guide so
   await tasks.addRepos(t.slug, ['api']);
   assert.strictEqual(fs.readFileSync(path.join(t.path, 'CLAUDE.md'), 'utf8'), '# my own notes\n');
 });
+
+// A new task's worktree skips its own fetch when the background sync fetched the base lately (a big
+// repo's fetch takes seconds); a base not fetched for longer is fetched first, as before.
+test('a fresh base is not fetched again for a new task; a stale one is', async () => {
+  const base = path.join(tasks.REPOS, 'api'), fh = path.join(base, '.git', 'FETCH_HEAD');
+  const push = (f) => { fs.writeFileSync(path.join(seed, f), f + '\n'); G(['add', '.'], seed); G(['commit', '-q', '-m', f], seed); G(['push', '-q', 'origin', 'HEAD:main'], seed); };
+  await tasks.syncBases();                                     // just fetched: FETCH_HEAD is new
+  push('FRESH.md');
+  const a = await tasks.open({ title: 'Fresh base', repos: ['api'] });
+  assert.ok(!fs.existsSync(path.join(a.path, 'api', 'FRESH.md')), 'no fetch: starts from the last synced origin/main');
+  const old = new Date(Date.now() - 3600e3);
+  fs.utimesSync(fh, old, old);                                 // last fetched an hour ago
+  const b = await tasks.open({ title: 'Stale base', repos: ['api'] });
+  assert.ok(fs.existsSync(path.join(b.path, 'api', 'FRESH.md')), 'fetched first: starts from the newest origin/main');
+});
+
+test('several repos are prepared at once and keep the picked order', async () => {
+  G(['clone', '-q', remote, path.join(process.env.WORKSPACE_DIR, 'web.develop')]);
+  const j = tasks.addRepo({ from: 'web.develop' });
+  await until(() => j.state !== 'running');
+  assert.strictEqual(j.state, 'done', j.error);
+  const t = await tasks.open({ title: 'Two repos', repos: ['web', 'api', 'missing'] });
+  assert.deepStrictEqual(t.repos.map((r) => r.name), ['web', 'api']);
+  assert.strictEqual(t.errors.length, 1); assert.match(t.errors[0], /^missing:/);
+  for (const n of ['web', 'api']) assert.ok(tasks.isWorktree(path.join(t.path, n)), n);
+});
