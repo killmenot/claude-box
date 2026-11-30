@@ -4512,6 +4512,9 @@ function wsGet(u){ return fetch(u).then(function(r){ return r.json().then(functi
 // dropped instead of replacing the current folder's rows under its breadcrumbs.
 function loadDirs(){
   var rel=FREL;
+  // another folder than the one on screen: its rows go at once, so the old folder's rows never sit
+  // under the new folder's breadcrumbs while the server answers
+  if(WSDATA.root && WSDATA.rel!==rel && $('dirs')){ WSDATA.entries=[]; WSDATA.rel=rel; WSDATA.loading=true; $('dirs').innerHTML='<div class="empty">Loading…</div>'; }
   return wsGet('workspace/ls?hidden=1&p='+encodeURIComponent(rel)).then(function(o){   // dotfiles too
     if(rel!==FREL) return;
     WSDATA={root:o.root, rel:o.rel, path:o.path, entries:o.entries, jobs:o.jobs, dirs:o.entries.filter(function(e){ return e.dir; })};
@@ -4573,7 +4576,7 @@ function renderDirs(){
         '<span data-s="recent"'+(FSORT==='recent'?' class="on"':'')+'>Modified</span><span></span><span></span></div>';
   if(FREL) h+='<div class="frow up dir" data-rel="'+esc(fparent(FREL))+'" data-up="1"><span class="ic">'+IC_UP+'</span><span class="nm"><b>..</b></span><span></span><span></span><span></span><span></span></div>';
   es.forEach(function(d){ h+=rowHtml(d); });
-  if(!es.length) h+='<div class="empty">'+(q?'Nothing matches “'+esc(q)+'”.':'Empty folder — drop files here to upload them.')+'</div>';
+  if(!es.length) h+='<div class="empty">'+(WSDATA.loading?'Loading…':q?'Nothing matches “'+esc(q)+'”.':'Empty folder — drop files here to upload them.')+'</div>';
   $('dirs').innerHTML=h;
   $('dirs').classList.toggle('selecting', fselected().length>0);
   renderSelBar();
