@@ -1,0 +1,22 @@
+# Every text file must be LF in the working tree on any OS: this repo is consumed by
+# Linux (the Docker image, WSL bash). A CRLF checkout breaks shell shebangs (tini logs
+# "exec /usr/local/bin/claude-web-entry failed: No such file or directory") and pollutes
+# .env values that docker compose mounts as paths. Binary assets are listed explicitly
+# so git never touches their bytes.
+* text=auto eol=lf
+
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.gif  binary
+*.ico  binary
+*.woff  binary
+*.woff2 binary
+*.ttf  binary
+*.crt  binary
+*.gz   binary
+*.zip  binary
+
+# Windows-only scripts keep their native CRLF even with the global LF rule above.
+*.bat text eol=crlf
+*.ps1 text eol=crlf
