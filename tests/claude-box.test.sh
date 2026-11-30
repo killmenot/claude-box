@@ -130,7 +130,9 @@ check "--no-proxy: proxy overlay used"             1 "$(dlog | grep -c 'up -d we
 check "--no-proxy: overlay file passed"            1 "$(dlog | grep -c 'docker-compose.no-proxy.yml up -d web')"
 : > "$tmp/docker.log"
 bash "$repo/claude-box" --stop </dev/null >/dev/null 2>&1
-check "--stop: removes the web container"          1 "$(dlog | grep -c 'compose -f docker-compose.yml rm -sf web')"
+# DOCKER_ACCESS=1 is persisted by the first start on hosts with a real docker socket, and then
+# stop carries the docker overlay too; the assertion must not depend on it.
+check "--stop: removes the web container"          1 "$(dlog | grep -Ec 'compose -f docker-compose\.yml( -f docker-compose\.docker\.yml)? rm -sf web')"
 
 # owner guard: a container started by ANOTHER claude-box (different working dir) must not be stopped
 printf '#!/bin/sh
