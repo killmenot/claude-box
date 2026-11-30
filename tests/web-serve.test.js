@@ -15,7 +15,7 @@ test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
 const def = path.join(tmp, 'defaults');
 fs.mkdirSync(def);
-fs.writeFileSync(path.join(def, 'settings.json'), JSON.stringify({ theme: 'dark' }));
+fs.writeFileSync(path.join(def, 'settings.json'), JSON.stringify({ theme: 'dark', permissions: { deny: ['Read(~/.kube/**)'] } }));
 fs.writeFileSync(path.join(def, 'mcp.json'), JSON.stringify({ mcpServers: { grafana: { command: 'mcp-grafana' } } }));
 process.env.CLAUDE_DEFAULTS = def;
 
@@ -46,6 +46,15 @@ test('later starts keep the user\'s own settings and MCP servers', () => {
   const c = read('.claude.json');
   assert.deepStrictEqual(Object.keys(c.mcpServers).sort(), ['grafana', 'mine']);
   assert.strictEqual(c.numStartups, 5);
+});
+
+test('default deny rules reach an existing settings.json, the user\'s own stay', () => {
+  fs.writeFileSync(path.join(tmp, '.claude/settings.json'), JSON.stringify({ permissions: { deny: ['Read(./secret)'], allow: ['Bash(ls)'] } }));
+  seedDefaults();
+  seedDefaults();
+  const p = read('.claude/settings.json').permissions;
+  assert.deepStrictEqual(p.deny, ['Read(./secret)', 'Read(~/.kube/**)']);
+  assert.deepStrictEqual(p.allow, ['Bash(ls)']);
 });
 
 // metrics read /proc: Linux only, as in the image

@@ -80,7 +80,8 @@ function expandUrl(u) {
     .replace(/([^:\/])\/{2,}/g, '$1/');
 }
 // ---------- 1. defaults ----------
-// settings.json is copied once (the user may change it later); MCP servers are re-synced from the
+// settings.json is copied once (the user may change it later; only missing default deny rules are
+// added later); MCP servers are re-synced from the
 // image on every start; the claude-notify hooks are (re)installed unless CLAUDE_NOTIFY_DISABLE is set.
 function seedDefaults() {
   const DEF = env.CLAUDE_DEFAULTS || '/opt/claude-defaults';
@@ -93,9 +94,21 @@ function seedDefaults() {
   // Claude Code deletes conversations older than cleanupPeriodDays (30 by default) on its own; the box
   // keeps them a year, so an archived or old session can still be resumed. A value the user set stays.
   const st = readJson(settingsFile);
-  if (st && typeof st === 'object' && st.cleanupPeriodDays === undefined) {
-    st.cleanupPeriodDays = 365;
-    try { const tmp = settingsFile + '.' + process.pid + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(st, null, 2) + '\n'); fs.renameSync(tmp, settingsFile); } catch (_) {}
+  if (st && typeof st === 'object') {
+    let changed = false;
+    if (st.cleanupPeriodDays === undefined) { st.cleanupPeriodDays = 365; changed = true; }
+    // The default deny rules (secrets: .env files, ~/.kube) reach boxes made before a rule was added:
+    // missing ones are appended on every start, the user's own rules stay.
+    const defDeny = ((readJson(path.join(DEF, 'settings.json')) || {}).permissions || {}).deny;
+    if (Array.isArray(defDeny)) {
+      if (!st.permissions || typeof st.permissions !== 'object') st.permissions = {};
+      const deny = Array.isArray(st.permissions.deny) ? st.permissions.deny : [];
+      const missing = defDeny.filter((r) => !deny.includes(r));
+      if (missing.length) { st.permissions.deny = deny.concat(missing); changed = true; }
+    }
+    if (changed) {
+      try { const tmp = settingsFile + '.' + process.pid + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(st, null, 2) + '\n'); fs.renameSync(tmp, settingsFile); } catch (_) {}
+    }
   }
   const config = readJson(configFile) || {};
   const mcp = readJson(path.join(DEF, 'mcp.json'));

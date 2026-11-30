@@ -44,6 +44,15 @@ RUN case "${TARGETARCH:-amd64}" in arm64) a=arm64 ;; *) a=x86_64 ;; esac \
       | tar -xz -C /usr/local/bin mcp-grafana \
  && chmod +x /usr/local/bin/mcp-grafana
 
+# kubectl — for the kubernetes MCP server and Claude's own cluster checks. Each box's kubeconfig
+# lives in its own home (~/.kube, read-denied for Claude's file tools in claude-defaults/settings.json).
+# The version is pinned for the same reason as mcp-grafana above.
+ARG KUBECTL_VERSION=v1.37.3
+RUN case "${TARGETARCH:-amd64}" in arm64) a=arm64 ;; *) a=amd64 ;; esac \
+ && curl -fsSL --retry 5 --retry-all-errors "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/${a}/kubectl" \
+      -o /usr/local/bin/kubectl \
+ && chmod +x /usr/local/bin/kubectl
+
 # ttyd — web terminal (static binary for the target arch from GitHub releases), see docs/.../web-terminal.
 # The version is pinned for the same reason as mcp-grafana above.
 ARG TTYD_VERSION=1.7.7
