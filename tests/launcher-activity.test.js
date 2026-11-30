@@ -48,7 +48,7 @@ test('thinking: the label, a rough token count and the last line of the thought'
   const v = actView(a, T0 + 7000);
   assert.strictEqual(v.label, 'Thinking…');
   assert.strictEqual(v.meta, '5s · ~335 tokens');
-  assert.ok(v.tail.startsWith('…') && v.tail.length === 121, v.tail);
+  assert.ok(v.tail.startsWith('…') && v.tail.length === 161, v.tail);
   assert.doesNotMatch(v.tail, /First idea/);
 });
 

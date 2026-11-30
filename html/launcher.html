@@ -3653,7 +3653,7 @@ function actView(a, now){
     meta.push(fmtDur(now-a.since));
     // a rough count (4 characters a token): the exact one comes only when the message ends
     if((a.phase==='think'||a.phase==='draft') && a.chars>=4) meta.push('~'+ctxK(Math.round(a.chars/4))+' tokens');
-    if(a.phase==='think'){ tail=String(a.tail).trim().split('\n').pop().trim(); if(tail.length>120) tail='…'+tail.slice(-120); }
+    if(a.phase==='think'){ tail=String(a.tail).trim().split('\n').pop().trim(); if(tail.length>160) tail='…'+tail.slice(-160); }
   }
   return {stalled:stalled, label:lbl, meta:meta.join(' · '), tail:tail};
 }
