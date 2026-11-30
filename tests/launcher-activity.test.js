@@ -79,6 +79,35 @@ test('tools: preparing, running, several at once, done when every result is back
   assert.strictEqual(v.meta, '3s');
 });
 
+test('a running tool shows what it runs, and every running tool in full for the unfolded line', () => {
+  const a = actStart(T0);
+  actOn(a, { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'b1', name: 'Bash',
+    input: { command: 'npm test\n  --watch=false', description: 'Run the unit tests' } }] } }, T0 + 1000);
+  let v = actView(a, T0 + 2000);
+  assert.strictEqual(v.label, 'Running Bash…');
+  assert.strictEqual(v.tail, '$ npm test …');
+  assert.strictEqual(v.tool, true);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(v.detail)),
+    [{ name: 'Bash', text: '# Run the unit tests\n$ npm test\n  --watch=false' }]);
+  actOn(a, { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'r1', name: 'Read',
+    input: { file_path: '/workspace/a.js' } }] } }, T0 + 1500);
+  v = actView(a, T0 + 2000);
+  assert.strictEqual(v.label, 'Running Bash + 1 more…');
+  assert.strictEqual(v.detail.map(d => d.name).join(','), 'Bash,Read');
+  actOn(a, { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'b1' }] } }, T0 + 3000);
+  v = actView(a, T0 + 3000);
+  assert.strictEqual(v.tail, '/workspace/a.js');
+  assert.strictEqual(v.detail.length, 1);
+  actOn(a, { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'r1' }] } }, T0 + 4000);
+  v = actView(a, T0 + 4000);
+  assert.strictEqual(v.tail, '');
+  assert.strictEqual(v.tool, false);
+  assert.strictEqual(v.detail.length, 0);
+  // a tool with no input says nothing more than its name
+  actOn(a, { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'x', name: 'Bash' }] } }, T0 + 5000);
+  assert.strictEqual(actView(a, T0 + 6000).tail, '');
+});
+
 test('no event for 90 s turns the line amber, but a running tool never stalls', () => {
   const a = actStart(T0);
   assert.strictEqual(actView(a, T0 + 89000).stalled, false);

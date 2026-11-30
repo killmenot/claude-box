@@ -435,6 +435,14 @@
   .chat .act .am{flex:0 0 auto;color:var(--mute)} .chat .act .am:empty{display:none}
   .chat .act .at{margin:3px 0 0 19px;color:var(--mute);font:italic 12.5px var(--sans);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .chat .act .at:empty{display:none}
+  .chat .act.tool .at{font:12.5px var(--mono);font-style:normal}
+  .chat .act .ac{display:none;flex:0 0 auto;font-weight:400;color:var(--mute);transition:transform .15s}
+  .chat .act.can .ah,.chat .act.can .at{cursor:pointer}
+  .chat .act.can .ac{display:inline-block} .chat .act.open .ac{transform:rotate(90deg)}
+  .chat .act.can .ah:hover .al,.chat .act.can .at:hover{text-decoration:underline;text-decoration-color:var(--line)}
+  .chat .act .ax{display:none;margin:6px 0 0 19px} .chat .act.open .ax{display:block} .chat .act.open .at{display:none}
+  .chat .act .ax pre{max-height:240px;overflow:auto;font-size:12px;margin:4px 0;white-space:pre-wrap;word-break:break-word}
+  .chat .act .axn{margin-top:6px;color:var(--mute)}
   .chat .act.stall i{border-color:var(--wait);border-right-color:transparent;animation-duration:2.4s}
   .chat .act.stall .al{color:var(--needs)}
   .msg{margin:14px 0;color:var(--body);word-wrap:break-word}
@@ -1685,7 +1693,7 @@ function buildChat(p){
   if(p.el) return;
   var c=el('div','chat');
   c.innerHTML='<div class="log"><div class="inner"></div>'+
-    '<div class="act" role="status"><div class="ah"><i></i><span class="al"></span><span class="am"></span></div><div class="at"></div></div></div>'+
+    '<div class="act" role="status"><div class="ah" tabindex="-1"><i></i><span class="al"></span><span class="am"></span><b class="ac" aria-hidden="true">›</b></div><div class="at"></div><div class="ax"></div></div></div>'+
     '<div class="composer"><div class="wrap"><div class="agbar hidden"></div><div class="banners"></div><div class="perms"></div>'+
     '<div class="box"><div class="voice"><span class="bars"><i></i><i></i><i></i><i></i></span><span class="txt">Listening…</span></div>'+
     '<div class="cmdpop hidden" role="listbox"></div><div class="cmdhint hidden"></div>'+
@@ -1707,6 +1715,11 @@ function buildChat(p){
   p.stat=c.querySelector('.stat'); p.ctxm=c.querySelector('.ctxm'); p.modelb=c.querySelector('.modelbtn');
   p.modelb.addEventListener('click', function(e){ e.stopPropagation(); openModelMenu(p, p.modelb); });
   p.actEl=c.querySelector('.act');
+  // a click on the activity line (or Enter on it) unfolds the running tools' whole input
+  function actToggle(){ if(!p.actEl.classList.contains('can')) return; before(p); p.actOpen=!p.actOpen; actRender(p, true); scrollEnd(p); }
+  p.actEl.querySelector('.ah').addEventListener('click', actToggle);
+  p.actEl.querySelector('.at').addEventListener('click', actToggle);
+  p.actEl.querySelector('.ah').addEventListener('keydown', function(e){ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); actToggle(); } });
   p.ctxm.addEventListener('click', function(){ statsOpen(p,'context','/context'); });
   p.ctxm.addEventListener('keydown', function(e){ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); statsOpen(p,'context','/context'); } });
   p.banners=c.querySelector('.banners'); p.permsEl=c.querySelector('.perms'); p.agbar=c.querySelector('.agbar');
@@ -3611,8 +3624,31 @@ function finishLive(p){ p.r.live.forEach(function(d){ d.classList.remove('live')
 // long: waiting for the model, thinking, preparing or running a tool. With no event for ACT_STALL
 // it turns amber, so a slow model and a stuck one look different. The state is a plain object fed
 // with every SDK message (actOn) and read by actView: both run without a page, for the tests.
+// A running tool also shows what it runs (the command, the file, the query) under the label, and
+// a click on the line unfolds every running tool's whole input (actWhat / actFull).
 var ACT_STALL=90000;
-function actStart(now){ return {t0:now, last:now, since:now, phase:'wait', boot:false, run:{}, draft:'', chars:0, tail:''}; }
+function actStart(now){ return {t0:now, last:now, since:now, phase:'wait', boot:false, run:{}, inp:{}, draft:'', chars:0, tail:''}; }
+function actWhat(n, inp){
+  inp=inp||{};
+  if(n==='Bash' && inp.command) return '$ '+inp.command;
+  var v=inp.command || inp.file_path || inp.notebook_path || inp.pattern || inp.url || inp.query ||
+        inp.description || inp.prompt || inp.skill || '';
+  if(!v){ try{ v=JSON.stringify(inp); }catch(e){ v=''; } if(v==='{}') v=''; }
+  return String(v);
+}
+function actBrief(n, inp){
+  var l=actWhat(n, inp).split('\n'), s=l[0].trim();
+  if(l.length>1) s+=' …';
+  return s.length>300 ? s.slice(0,300)+'…' : s;
+}
+function actFull(n, inp){
+  inp=inp||{};
+  var s;
+  if(n==='Bash' && inp.command) s=(inp.description?'# '+inp.description+'\n':'')+'$ '+inp.command;
+  else { try{ s=JSON.stringify(inp,null,2); }catch(e){ s=''; } }
+  s=String(s||'');
+  return s.length>8000 ? s.slice(0,8000)+'\n…' : s;
+}
 function actPhase(a, ph, now){ if(a.phase!==ph){ a.phase=ph; a.since=now; } }
 function actPrompt(m){
   if(m.type!=='user' || m.parent_tool_use_id) return false;
@@ -3624,7 +3660,7 @@ function actOn(a, m, now){
   if(m.parent_tool_use_id) return a;      // a sub-agent's traffic: alive, but the phase stays the parent's tool
   if(m.type==='stream_event'){
     var ev=m.event||{}, cb=ev.content_block||{}, d=ev.delta||{};
-    if(ev.type==='message_start'){ a.run={}; actPhase(a,'wait',now); }   // a new model call: every tool before it is done
+    if(ev.type==='message_start'){ a.run={}; a.inp={}; actPhase(a,'wait',now); }   // a new model call: every tool before it is done
     else if(ev.type==='content_block_start'){
       a.chars=0; a.tail='';
       if(cb.type==='thinking' || cb.type==='redacted_thinking') actPhase(a,'think',now);
@@ -3636,11 +3672,11 @@ function actOn(a, m, now){
     } else if(ev.type==='content_block_stop' && a.phase==='draft') actPhase(a,'tool',now);
   } else if(m.type==='assistant'){
     ((m.message&&m.message.content)||[]).forEach(function(b){
-      if(b && b.type==='tool_use' && b.id){ a.run[b.id]=b.name||'tool'; a.draft=b.name||'tool'; actPhase(a,'tool',now); } });
+      if(b && b.type==='tool_use' && b.id){ a.run[b.id]=b.name||'tool'; a.inp[b.id]=b.input||{}; a.draft=b.name||'tool'; actPhase(a,'tool',now); } });
   } else if(m.type==='user'){
-    if(actPrompt(m)){ a.run={}; a.phase='wait'; a.since=now; }
+    if(actPrompt(m)){ a.run={}; a.inp={}; a.phase='wait'; a.since=now; }
     else {
-      ((m.message&&m.message.content)||[]).forEach(function(b){ if(b && b.type==='tool_result') delete a.run[b.tool_use_id]; });
+      ((m.message&&m.message.content)||[]).forEach(function(b){ if(b && b.type==='tool_result'){ delete a.run[b.tool_use_id]; delete a.inp[b.tool_use_id]; } });
       if(!Object.keys(a.run).length) actPhase(a,'wait',now);
     }
   } else if(m.type==='result') actPhase(a,'bg',now);   // the answer is in, but background agents keep the turn open
@@ -3655,7 +3691,7 @@ function actView(a, now){
   if(!a) return null;
   var stalled=actStalled(a, now);
   if(a.phase==='text' && !stalled) return null;      // the reply is being typed: its cursor says enough
-  var names=Object.keys(a.run).map(function(k){ return a.run[k]; }), lbl, meta=[], tail='';
+  var ids=Object.keys(a.run), names=ids.map(function(k){ return a.run[k]; }), lbl, meta=[], tail='', detail=[];
   if(stalled) lbl='No response from the model for '+fmtDur(now-a.last);
   else if(a.phase==='think') lbl='Thinking…';
   else if(a.phase==='draft') lbl='Preparing '+actName(a.draft)+'…';
@@ -3668,20 +3704,35 @@ function actView(a, now){
     if((a.phase==='think'||a.phase==='draft') && a.chars>=4) meta.push('~'+ctxK(Math.round(a.chars/4))+' tokens');
     if(a.phase==='think'){ tail=String(a.tail).trim().split('\n').pop().trim(); if(tail.length>160) tail='…'+tail.slice(-160); }
   }
-  return {stalled:stalled, label:lbl, meta:meta.join(' · '), tail:tail};
+  // what the running tools do: the first one in the tail, all of them in full for the unfolded line
+  if(a.phase==='tool' && ids.length){
+    var inp=a.inp||{};
+    if(!stalled) tail=actBrief(a.run[ids[0]], inp[ids[0]]);
+    detail=ids.map(function(k){ return {name:actName(a.run[k]), text:actFull(a.run[k], inp[k])}; })
+              .filter(function(d){ return d.text; });
+  }
+  return {stalled:stalled, label:lbl, meta:meta.join(' · '), tail:tail, tool:a.phase==='tool' && !!tail, detail:detail};
 }
 // flow: the caller has already taken before() and scrolls after its own changes
 function actRender(p, flow){
   var e=p.actEl; if(!e) return;
   var v=(p.state==='running'||p.state==='starting') && actView(p.act, Date.now());
   if(!v){ e.classList.remove('on'); return; }
-  var was=e.classList.contains('on'), tail=e.querySelector('.at').textContent, grows=!flow && (!was || tail!==v.tail);
+  var ax=e.querySelector('.ax'), key=v.detail.length?JSON.stringify(v.detail):'', can=!!key, open=can && !!p.actOpen;
+  var was=e.classList.contains('on'), tail=e.querySelector('.at').textContent,
+      grows=!flow && (!was || tail!==v.tail || (open && ax._k!==key));
   if(grows) before(p);
-  e.className='act on'+(v.stalled?' stall':'');
+  e.className='act on'+(v.stalled?' stall':'')+(v.tool?' tool':'')+(can?' can':'')+(open?' open':'');
+  var ah=e.querySelector('.ah'); ah.tabIndex=can?0:-1;
+  if(can){ ah.setAttribute('role','button'); ah.setAttribute('aria-expanded', open?'true':'false'); }
+  else { ah.removeAttribute('role'); ah.removeAttribute('aria-expanded'); }
+  if(ax._k!==key){ ax._k=key; ax.innerHTML=v.detail.map(function(d){
+    return (v.detail.length>1?'<div class="axn">'+esc(d.name)+'</div>':'')+'<pre>'+esc(d.text)+'</pre>'; }).join(''); }
   // text only: rebuilding the nodes would restart the spinner every second
   e.querySelector('.al').textContent=v.label;
   e.querySelector('.am').textContent=v.meta?'· '+v.meta:'';
   e.querySelector('.at').textContent=v.tail;
+  e.querySelector('.at').title=v.tool?v.tail:'';
   if(grows) scrollEnd(p);
 }
 setInterval(function(){
