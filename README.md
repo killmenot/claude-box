@@ -80,7 +80,7 @@ session. **Each session has a window of its own** in that one Chromium: its PRs,
 Claude opens; Slack lives in one **Shared** window for every session (one Slack, not one per session).
 The Browser tab shows the session's window, the switch at its bottom left shows the shared one, and a
 session's windows close when it is archived or deleted. Claude drives the same browser with its
-`playwright` tools, but through a filtered DevTools view (`127.0.0.1:9334/s/<session>`, set by
+`playwright` tools, but through a filtered DevTools view (`127.0.0.1:<session port>/s/<box id>/<session>`, set by
 `CB_SESSION`): it sees, opens and closes only its own session's tabs, never another session's or the
 shared window; a new page it opens lands in its session's window. While it works, the tab shows a pill
 with **Stop Claude**.
@@ -100,7 +100,10 @@ with a password and a code. The screen follows the tab's size (no black bars, 1:
 Google Chrome on Linux: the user-agent string already says Chrome, and the client hints list "Google
 Chrome" next to "Chromium" (`CB_BROWSER_BRAND=0` turns that off; Google ships no Chrome for Linux on
 ARM, so the real one cannot be installed on an Apple Silicon Mac). Its DevTools port is on 127.0.0.1 inside the container: in the Linux host
-network mode that is the host's loopback, so other local users of that host could reach it. Like
+network mode that is the host's loopback, so other local users of that host could reach it. Its ports
+come from the box name (`CB_BROWSER_CDP_PORT` / `CB_BROWSER_SESSION_PORT` override them); when two
+boxes land on the same ones, a box refuses the other's Chromium and its playwright gets nothing from the
+other's session view, so neither drives the other's browser. Like
 `--vscode`, the flag is not remembered. On a Mac, Cmd works as Ctrl there (Cmd+C / V / A / L…), Cmd and
 Option with the arrows and Backspace move and delete like on the Mac, held keys repeat, and the
 clipboard goes both ways.

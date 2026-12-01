@@ -1,6 +1,6 @@
 'use strict';
 // One session's view of the box browser over DevTools: Claude's playwright tools in a session connect
-// here (web-browser.js serves it at 127.0.0.1:<CB_BROWSER_SESSION_PORT>/s/<session>) instead of to
+// here (web-browser.js serves it at 127.0.0.1:<CB_BROWSER_SESSION_PORT>/s/<box id>/<session>) instead of to
 // Chromium itself, and see only the tabs of that session's own window. The user's other windows
 // (other sessions, the shared Slack window) are never listed, attached or closed from here, and a
 // new page opens as a tab in the session's window.

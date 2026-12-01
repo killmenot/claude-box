@@ -7,7 +7,7 @@
 // Windows: one Chromium (one profile, so the logins are shared), but every session has a window of its
 // own, and Slack lives in one "shared" window for all of them. The Browser tab shows the window of the
 // session it is in (the others wait off the screen), or the shared one. Claude's playwright tools in a
-// session connect to 127.0.0.1:<CB_BROWSER_SESSION_PORT>/s/<session> and see only that session's
+// session connect to 127.0.0.1:<CB_BROWSER_SESSION_PORT>/s/<box id>/<session> and see only that session's
 // tabs (web-cdp-filter.js), not Chromium's own DevTools port.
 //
 //   Xvfb :DISPLAY (no TCP) -> Chromium (profile in ~/.config/claude-box-browser, sandboxed: the
@@ -54,6 +54,23 @@ const SESSION_PORT = parseInt(process.env.CB_BROWSER_SESSION_PORT || String(BOXP
 const MAX = (process.env.CB_BROWSER_MAX || '3840x2160').split('x').map(Number);
 const view = (() => { const v = (process.env.CB_BROWSER_SIZE || '1440x900').split('x').map(Number); return { w: v[0], h: v[1] }; })();
 const PROFILE = path.join(HOME, '.config', 'claude-box-browser');
+// The ports above come from a hash of the box name, so two boxes on one host network can still
+// land on the same ones. Two guards keep a box off another box's browser:
+// - cdpOwner(): the Chromium on CDP_PORT must be the one that wrote this profile's
+//   DevToolsActivePort (same port, same browser websocket path); another box's is refused;
+// - the session view's URLs carry this box's id (/s/<box id>/<session>): playwright of this box
+//   gets a 404 from another box's session view instead of that box's windows.
+// The id is random, made once and kept in the box's home (CB_BROWSER_BOX_ID overrides, for tests).
+const BOX_ID_FILE = path.join(HOME, '.config', 'claude-box-browser.id');
+let boxIdCache = '';
+function boxId() {
+  if (boxIdCache) return boxIdCache;
+  if (/^[0-9a-f]{16}$/.test(process.env.CB_BROWSER_BOX_ID || '')) return (boxIdCache = process.env.CB_BROWSER_BOX_ID);
+  try { const v = fs.readFileSync(BOX_ID_FILE, 'utf8').trim(); if (/^[0-9a-f]{16}$/.test(v)) return (boxIdCache = v); } catch (_) {}
+  const v = require('crypto').randomBytes(8).toString('hex');
+  try { fs.mkdirSync(path.dirname(BOX_ID_FILE), { recursive: true }); fs.writeFileSync(BOX_ID_FILE, v + '\n', { mode: 0o600 }); } catch (_) {}
+  return (boxIdCache = v);
+}
 const DIR = process.env.CB_BROWSER_DIR || path.join(os.tmpdir(), `claude-box-browser-${process.getuid ? process.getuid() : 'u'}`);
 const VNC_SOCK = path.join(DIR, 'vnc.sock');
 const log = (...a) => console.error('browser:', ...a);
@@ -71,6 +88,24 @@ function cdpAlive() {
     const s = net.connect(CDP_PORT, '127.0.0.1'); s.once('connect', () => { s.destroy(); res(true); }); s.once('error', () => res(false));
   });
 }
+// whose Chromium answers on CDP_PORT: 'none', 'ours' (it wrote this profile's DevToolsActivePort:
+// this port and the same browser websocket path) or 'foreign' (another box's, same host port)
+async function cdpOwner() {
+  if (!(await cdpAlive())) return 'none';
+  let mine = '';
+  try {
+    const l = fs.readFileSync(path.join(PROFILE, 'DevToolsActivePort'), 'utf8').split('\n');
+    if (parseInt(l[0], 10) === CDP_PORT) mine = (l[1] || '').trim();
+  } catch (_) {}
+  let live = '';
+  try {
+    const v = await (await fetch(`http://127.0.0.1:${CDP_PORT}/json/version`, { signal: AbortSignal.timeout(3000) })).json();
+    live = new URL(v.webSocketDebuggerUrl).pathname;
+  } catch (_) {}
+  return mine && live && mine === live ? 'ours' : 'foreign';
+}
+const FOREIGN = () => new Error(`Port ${CDP_PORT} is taken by another box's browser. Give this box another ` +
+  'CLAUDE_BOX_NAME, or set CB_BROWSER_CDP_PORT / CB_BROWSER_SESSION_PORT in its env file.');
 function run(name, cmd, args, env) {
   const p = spawn(cmd, args, { stdio: ['ignore', 'ignore', 'pipe'], env: Object.assign({}, process.env, env || {}) });
   p.stderr.on('data', (d) => { const t = String(d).trim(); if (/fatal|error/i.test(t) && !/dbus|gcm|vaapi|libva|ALSA/i.test(t)) log(name + ':', t.slice(0, 300)); });
@@ -116,7 +151,13 @@ function ensure() {
       run('xvfb', 'Xvfb', [DISPLAY, '-screen', '0', `${MAX[0]}x${MAX[1]}x24`, '-nolisten', 'tcp']);
       for (let i = 0; i < 50 && !fs.existsSync(`/tmp/.X11-unix/X${n}`); i++) await sleep(100);
     }
-    if (!procs.chrome && !(await cdpAlive())) startChrome();
+    if (!procs.chrome) {
+      // a Chromium already on the port is reused only when it is this box's (a server restart
+      // inside the same container); another box's is never driven
+      const who = await cdpOwner();
+      if (who === 'foreign') throw FOREIGN();
+      if (who === 'none') startChrome();
+    }
     if (!procs.vnc) {
       try { fs.unlinkSync(VNC_SOCK); } catch (_) {}
       run('vnc', 'x11vnc', ['-display', DISPLAY, '-unixsock', VNC_SOCK, '-rfbport', '0', '-forever', '-shared',
@@ -494,8 +535,8 @@ async function openUrl(url, session) {
   return { ok: !!id, reused: !!hit, url: go, key };
 }
 
-// ---------- Claude's view: 127.0.0.1:SESSION_PORT/s/<session> ----------
-// GET /s/<key>/json/version names the WebSocket; WS /s/<key> is DevTools filtered to <key>'s windows.
+// ---------- Claude's view: 127.0.0.1:SESSION_PORT/s/<box id>/<session> ----------
+// GET /s/<box id>/<key>/json/version names the WebSocket; WS /s/<box id>/<key> is DevTools filtered to <key>'s windows.
 // resolveKey maps what a session calls itself (its token, or the chat's / tmux session's name) to the
 // key its Browser tab uses; set by the server (the registry knows both).
 let resolveKey = (k) => k, sessionServer = null;
@@ -511,13 +552,17 @@ function listenSessions() {
   const http = require('http');
   const { Filter } = require('./web-cdp-filter.js');
   const wssS = new lib.WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: 256 << 20 });
-  const keyOf = (url) => { const m = /^\/s\/([\w.:-]{1,100})(\/|$)/.exec(String(url || '').split('?')[0]); return m ? m[1] : null; };
+  // /s/<box id>/<session>: another box's id (its playwright on a colliding port) gets nothing
+  const keyOf = (url) => {
+    const m = /^\/s\/([0-9a-f]{16})\/([\w.:-]{1,100})(\/|$)/.exec(String(url || '').split('?')[0]);
+    return m && m[1] === boxId() ? m[2] : null;
+  };
   sessionServer = http.createServer(async (req, res) => {
     const raw = keyOf(req.url);
     if (!raw || !/\/json\/version\/?$/.test(req.url.split('?')[0])) { res.writeHead(404); res.end(); return; }
     try {
       const v = await (await fetch(`http://127.0.0.1:${CDP_PORT}/json/version`)).json();
-      v.webSocketDebuggerUrl = `ws://127.0.0.1:${SESSION_PORT}/s/${raw}`;
+      v.webSocketDebuggerUrl = `ws://127.0.0.1:${SESSION_PORT}/s/${boxId()}/${raw}`;
       res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(v));
     } catch (e) { res.writeHead(503); res.end(); }
   });
@@ -549,7 +594,9 @@ function listenSessions() {
 }
 
 async function status() {
-  return { enabled: enabled(), running: enabled() && await cdpAlive() && await sockAlive(VNC_SOCK), cdp: `http://127.0.0.1:${CDP_PORT}` };
+  const who = enabled() ? await cdpOwner() : 'none';
+  return { enabled: enabled(), running: who === 'ours' && await sockAlive(VNC_SOCK), cdp: `http://127.0.0.1:${CDP_PORT}`,
+    error: who === 'foreign' ? FOREIGN().message : undefined };
 }
 
 // GET /browser/<file>: the viewer page, or one of noVNC's files (no paths outside its folder)
@@ -608,4 +655,4 @@ function stop() {
   for (const k of ['vnc', 'chrome', 'xvfb']) { const p = procs[k]; if (p) try { p.kill('SIGTERM'); } catch (_) {} }
 }
 
-module.exports = { enabled, ensure, status, serve, upgrade, stop, resize, clipboardGet, clipboardPaste, openUrl, focus, closeWindows, setKeyResolver, takeActions, _slackAction: slackAction, slackWebUrl, _bridge, chromeMeta, CDP_PORT, SESSION_PORT, VNC_SOCK, PROFILE };
+module.exports = { enabled, ensure, status, boxId, cdpOwner, _listenSessions: () => { listenSessions(); return sessionServer; }, serve, upgrade, stop, resize, clipboardGet, clipboardPaste, openUrl, focus, closeWindows, setKeyResolver, takeActions, _slackAction: slackAction, slackWebUrl, _bridge, chromeMeta, CDP_PORT, SESSION_PORT, VNC_SOCK, PROFILE };
