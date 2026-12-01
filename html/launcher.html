@@ -435,7 +435,8 @@
   .chat .act .am{flex:0 0 auto;color:var(--mute)} .chat .act .am:empty{display:none}
   .chat .act .at{margin:3px 0 0 19px;color:var(--mute);font:italic 12.5px var(--sans);white-space:pre-wrap;word-break:break-word}
   .chat .act .at:empty{display:none}
-  .chat .act.tool .at{font:12.5px var(--mono);font-style:normal}
+  /* a running tool's input stays one line (the thinking tail above wraps); a click unfolds it whole */
+  .chat .act.tool .at{font:12.5px var(--mono);font-style:normal;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .chat .act .ac{display:none;flex:0 0 auto;font-weight:400;color:var(--mute);transition:transform .15s}
   .chat .act.can .ah,.chat .act.can .at{cursor:pointer}
   .chat .act.can .ac{display:inline-block} .chat .act.open .ac{transform:rotate(90deg)}
