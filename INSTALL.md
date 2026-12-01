@@ -61,6 +61,15 @@ claude-box is designed for a Linux host. On Windows it runs through **WSL2** (in
 - **`claude-box.bat` must stay pure ASCII.** If the path contains Cyrillic/spaces,
   it's substituted at runtime via `%~dp0` and `wslpath`; `chcp 65001` + Cyrillic inside the `.bat`
   break `cmd`'s own parsing of the file (it starts executing the comments).
+- **Line endings must be LF, and `.gitattributes` takes care of it.** If the clone was made
+  before `.gitattributes` appeared (git on Windows defaults to CRLF), the container dies at start
+  with `tini ... exec /usr/local/bin/claude-web-entry failed: No such file or directory`. Refresh
+  an old clone once, then start again:
+  ```bash
+  git pull
+  git rm --cached -r -q .
+  git reset --hard
+  ```
 - **Distribution name.** The `.bat` hardcodes `wsl -d Ubuntu`. If the distribution is named differently,
   fix that name (find it with: `wsl -l -v`).
 - **Docker Desktop must be running** before you click the icon.

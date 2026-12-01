@@ -120,9 +120,13 @@ function seedDefaults() {
     // session from CB_SESSION, which a chat (web-chat.js) or a console (claude-default.sh) sets. A shell
     // reads it when the server starts, so one config serves every session.
     if (env.WEB_BROWSER === '1' && servers.playwright && Array.isArray(servers.playwright.args) && servers.playwright.command) {
+      // the session-view port is per-box (web-browser.js derives it from CLAUDE_BOX_NAME like the
+      // X display and its own CDP port), so ask the module instead of assuming the old 9334
+      let sessionPort = env.CB_BROWSER_SESSION_PORT;
+      if (!sessionPort) { try { sessionPort = String(require('./web-browser.js').SESSION_PORT); } catch (_) {} }
       const own = servers.playwright.args.filter((a, i, l) => a !== '--cdp-endpoint' && l[i - 1] !== '--cdp-endpoint');
       servers.playwright = Object.assign({}, servers.playwright, { command: 'sh', args: ['-c',
-        'exec "$0" "$@" --cdp-endpoint "http://127.0.0.1:' + (env.CB_BROWSER_SESSION_PORT || '9334') + '/s/${CB_SESSION:-console}"',
+        'exec "$0" "$@" --cdp-endpoint "http://127.0.0.1:' + (sessionPort || '9334') + '/s/${CB_SESSION:-console}"',
         servers.playwright.command].concat(own) });
     }
     config.mcpServers = Object.assign({}, config.mcpServers, servers);

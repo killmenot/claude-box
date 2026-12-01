@@ -2,8 +2,9 @@
 // The session's context strip: the pull requests, Slack threads and Jira issues a session deals with.
 //   GET /context?id=<token>  {items: [{kind: 'pr'|'slack'|'jira', key, url, ...facts}]}
 // Found in three places:
-//   - links anywhere in the session's transcript (what was pasted, what Claude read or printed:
-//     `gh pr create` prints the PR's link), read once in full and then only what was appended;
+//   - links in the session's conversation: what the user wrote and what Claude wrote back (not what
+//     tools returned: a Slack search or a PR list brings dozens of links the session is not about),
+//     read once in full and then only what was appended;
 //   - for a task folder (.task.json): its Jira issue, and the PRs of its worktrees' branches (gh);
 //   - facts: a PR's state, CI, review and comments from gh (cached for a few minutes); a Jira
 //     issue's status and a Slack thread's channel and author from the Today panel's snapshot.
@@ -45,12 +46,17 @@ function extract(text) {
 
 // ---------- the transcript, read incrementally ----------
 const SCANS = new Map();           // file -> {size, rest, items: Map(key -> item)}
-// Only the conversation itself counts: user and assistant turns (tool results included). The
-// transcript also stores what the harness injects (CLAUDE.md and memory as "attachment" lines, the raw
-// request blobs, skill instructions as meta turns); links there are examples, not this session's work.
-function fromConversation(line) {
-  let o; try { o = JSON.parse(line); } catch (_) { return false; }
-  return !!o && (o.type === 'user' || o.type === 'assistant') && !o.isMeta;
+// Only the conversation itself counts: the text of user and assistant turns. Tool results are left
+// out (a Slack search, a PR list or a page Claude read lists links the session is not about), and so
+// is what the harness injects (CLAUDE.md and memory as "attachment" lines, the raw request blobs,
+// skill instructions as meta turns): links there are examples or search hits, not this session's work.
+function conversationText(line) {
+  let o; try { o = JSON.parse(line); } catch (_) { return ''; }
+  if (!o || (o.type !== 'user' && o.type !== 'assistant') || o.isMeta || !o.message) return '';
+  const c = o.message.content;
+  if (typeof c === 'string') return c;
+  if (!Array.isArray(c)) return '';
+  return c.filter((b) => b && b.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n');
 }
 function scanFile(file) {
   let st; try { st = fs.statSync(file); } catch (_) { return []; }
@@ -68,9 +74,8 @@ function scanFile(file) {
         const whole = cut < 0 ? '' : text.slice(0, cut);
         c.rest = cut < 0 ? text : text.slice(cut + 1);
         for (const line of whole.split('\n')) {
-          const found = extract(line);
-          if (!found.length || !fromConversation(line)) continue;
-          for (const it of found) if (!c.items.has(it.key)) c.items.set(it.key, it);
+          if (!/https:\/\//.test(line)) continue;
+          for (const it of extract(conversationText(line))) if (!c.items.has(it.key)) c.items.set(it.key, it);
         }
       }
     } finally { fs.closeSync(fd); }

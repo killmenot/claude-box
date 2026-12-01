@@ -184,12 +184,15 @@ function rememberCommands(cwd, list) {
     name: String(c.name).slice(0, 80), description: String(c.description || '').slice(0, 300),
     argumentHint: String(c.argumentHint || '').slice(0, 120), aliases: (c.aliases || []).slice(0, 5).map(String) }));
   if (!clean.length) return cachedCommands(cwd);
-  CMD.last = clean; if (cwd) CMD.byCwd[cwd] = clean;
+  CMD.last = clean; if (cwd) { CMD.byCwd[cwd] = clean; CMD_FRESH.add(cwd); }
   const keys = Object.keys(CMD.byCwd); if (keys.length > 200) delete CMD.byCwd[keys[0]];
   try { const tmp = CMD_FILE + '.' + process.pid + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(CMD)); fs.renameSync(tmp, CMD_FILE); } catch (_) {}
   return clean;
 }
 function cachedCommands(cwd) { return (cwd && CMD.byCwd[cwd]) || CMD.last || []; }
+// folders whose list was asked of a claude process since this server started: a saved list from an
+// earlier start may lack skills added since (the box copies its skills in on every start)
+const CMD_FRESH = new Set();
 // ---------- model list for the composer's model picker ----------
 // supportedModels() of a claude process; the same for every folder, so one list, saved to disk.
 const MODELS_FILE = process.env.WEB_CHAT_MODELS || path.join(require('os').homedir(), '.claude', 'web-models.json');
@@ -240,7 +243,7 @@ const WARMING = new Set();
 // and a burst of those on parallel session opens stole CPU from the whole server (UI-wide stalls).
 const WARM_QUEUE = [];
 async function warmCommands(cwd) {
-  if (!cwd || WARMING.has(cwd) || (CMD.byCwd[cwd] && modelsFresh) || WARM_QUEUE.includes(cwd)) return;
+  if (!cwd || WARMING.has(cwd) || (CMD_FRESH.has(cwd) && modelsFresh) || WARM_QUEUE.includes(cwd)) return;
   if (WARMING.size > 0) { WARM_QUEUE.push(cwd); return; }   // wait for the current warmup + 3 s spacing
   WARMING.add(cwd);
   try {
@@ -262,7 +265,7 @@ async function warmFrom(q, cwd) {
       for (const c of CHATS) if (!c.q && !c.desiredEffort && !c.info.effort) { c.info.effort = defaultEffort; c.emit({ ev: 'info', info: c.info }); }
     }
   }
-  if (!q.supportedCommands || CMD.byCwd[cwd]) return;
+  if (!q.supportedCommands || CMD_FRESH.has(cwd)) return;
   const list = rememberCommands(cwd, await q.supportedCommands());
   for (const c of CHATS) if (c.cwd === cwd && !c.q) { c.info.commandList = list; c.emit({ ev: 'info', info: c.info }); }
 }
@@ -296,7 +299,7 @@ class Chat {
     this.info = { cwd, model: '', modelRef: '', effort: defaultEffort, permissionMode: '', commands: [], cost: null, commandList: cachedCommands(cwd), models: MODELS };
     this.info.modelRef = this.pickModel() ? this.pickModel().ref : '';
     this.agents = new Map();          // Agent tool_use_id -> {state, model, tokens, tools, ms, at}: what this process saw
-    if (!CMD.byCwd[cwd] || !modelsFresh) warmCommands(cwd);
+    if (!CMD_FRESH.has(cwd) || !modelsFresh) warmCommands(cwd);
     this.titled = !!token; this.idleTimer = null; this.closing = null;
     CHATS.add(this); if (this.cid) BY_CID.set(this.cid, this);
   }

@@ -37,13 +37,21 @@ const DISPLAY = process.env.CB_BROWSER_DISPLAY || (() => {
   let s = 0; for (let i = 0; i < n.length; i++) s += n.charCodeAt(i);
   return ':' + (50 + s % 40);                       // claude-box-* names map into :50–:89
 })();
-const CDP_PORT = parseInt(process.env.CB_BROWSER_CDP_PORT || '9333', 10);
-const SESSION_PORT = parseInt(process.env.CB_BROWSER_SESSION_PORT || '9334', 10);
+// The CDP and session-view ports are per-box too: like the X display, 9333/9334 on the shared
+// host network namespace would collide between boxes — one box would find the OTHER box's
+// chromium alive, skip starting its own, and drive someone else's browser while its own screen
+// stays black. Derived from the instance name (even offsets 9500+, away from the old 9333/9334);
+// CB_BROWSER_CDP_PORT / CB_BROWSER_SESSION_PORT still override.
+const BOXN = process.env.CLAUDE_BOX_NAME || '';
+const BOXPORT = BOXN ? (() => { let s = 0; for (let i = 0; i < BOXN.length; i++) s += BOXN.charCodeAt(i); return 9500 + (s % 200) * 2; })() : 0;
+const CDP_PORT = parseInt(process.env.CB_BROWSER_CDP_PORT || String(BOXPORT || 9333), 10);
+const SESSION_PORT = parseInt(process.env.CB_BROWSER_SESSION_PORT || String(BOXPORT ? BOXPORT + 1 : 9334), 10);
 // The virtual screen is as big as a view may get; the VNC picture and the Chromium windows follow the
-// size of the Browser tab (resize()), so the tab shows the browser 1:1 with no black bars. The cap
-// is generous (8K): a tall portrait window on a big monitor wants more height than 4K. Only the
-// clipped region streams, so the screen size costs nothing but its framebuffer (~130 MB at 8K).
-const MAX = (process.env.CB_BROWSER_MAX || '7680x4320').split('x').map(Number);
+// size of the Browser tab (resize()), so the tab shows the browser 1:1 with no black bars.
+// NOTE: 7680x4320 was tried and REVERTED — on an 8K Xvfb screen Chromium restored every window
+// hidden (the whole tab black). If a taller screen is ever needed, set CB_BROWSER_MAX per box
+// and verify the browser actually renders there before shipping it as the default.
+const MAX = (process.env.CB_BROWSER_MAX || '3840x2160').split('x').map(Number);
 const view = (() => { const v = (process.env.CB_BROWSER_SIZE || '1440x900').split('x').map(Number); return { w: v[0], h: v[1] }; })();
 const PROFILE = path.join(HOME, '.config', 'claude-box-browser');
 const DIR = process.env.CB_BROWSER_DIR || path.join(os.tmpdir(), `claude-box-browser-${process.getuid ? process.getuid() : 'u'}`);
@@ -124,11 +132,14 @@ function ensure() {
         listenSessions();
         // fresh boot: no viewer has claimed a key yet — put every window on-screen, otherwise
         // Chromium restores them at their saved (often parked off-screen) bounds and the tab
-        // renders black until the user switches tabs back and forth
-        if (!shown) {
-          try { const all = await windowsNow(); for (const x of all.keys()) await placeWindow(x); }
-          catch (e) { log('place:', e.message); }
-        }
+        // renders black until the user switches tabs back and forth. bsend appears only after
+        // brandAsChrome's websocket opens, so the placement waits for it.
+        if (!shown) (async () => {
+          try {
+            for (let i = 0; i < 50 && !bsend; i++) await sleep(100);
+            if (!shown && bsend) { const all = await windowsNow(); for (const x of all.keys()) await placeWindow(x); }
+          } catch (e) { log('place:', e.message); }
+        })();
         return;
       }
       await sleep(150);
@@ -145,6 +156,37 @@ function ensure() {
 // gives it Chromium's own list with "Google Chrome" added, like Google's build. Google Chrome itself
 // has no Linux build for ARM, so it cannot simply be installed here. CB_BROWSER_BRAND=0 turns it off.
 let brander = null, brandMeta = null, bsend = null;
+// "Start task in claude-box" in Slack: browser-slack.js runs in an isolated world of every page (it
+// does nothing outside app.slack.com) and calls the cbClaudeBox binding, which only that world has
+const SLACK_WORLD = 'claude-box';
+const SLACK_SCRIPT = (() => {
+  try { return 'var CB_SLACK_HOST = ' + JSON.stringify(process.env.CB_SLACK_HOST || 'app.slack.com') + ';\n' + fs.readFileSync(path.join(__dirname, 'browser-slack.js'), 'utf8'); }
+  catch (_) { return ''; }
+})();
+const slackActions = [], slackWaiters = [];
+// a click in Slack: {action: 'task'|'quick', url, title}; handed to the launcher that asks next
+function slackAction(payload) {
+  let o; try { o = JSON.parse(String(payload)); } catch (_) { return; }
+  if (!o || !/^(task|quick)$/.test(o.action)) return;
+  let u; try { u = new URL(String(o.url || '')); } catch (_) { return; }
+  if (u.protocol !== 'https:' || !/(^|\.)slack\.com$/.test(u.hostname)) return;
+  const a = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), action: o.action, url: u.href,
+    title: String(o.title || '').replace(/[\u0000-\u001f]+/g, ' ').trim().slice(0, 120), at: Date.now() };
+  const w = slackWaiters.shift();
+  if (w) w([a]); else slackActions.push(a);
+  log('slack:', a.action);
+}
+// GET /browser/actions: the clicks not handled yet, waiting up to `wait` seconds for one
+function takeActions(wait) {
+  const now = Date.now();
+  while (slackActions.length && now - slackActions[0].at > 120000) slackActions.shift();   // stale: nobody was there
+  if (slackActions.length || !wait) return Promise.resolve(slackActions.splice(0));
+  return new Promise((res) => {
+    const w = (a) => { clearTimeout(t); res(a); };
+    const t = setTimeout(() => { const i = slackWaiters.indexOf(w); if (i >= 0) slackWaiters.splice(i, 1); res([]); }, Math.min(30, wait) * 1000);
+    slackWaiters.push(w);
+  });
+}
 const pageSessions = new Map();     // targetId -> DevTools session of that page (for the clipboard)
 function chromeMeta(own, fullList, full) {
   const add = (list, version) => {
@@ -175,6 +217,7 @@ async function brandAsChrome() {
   ws.onmessage = async (m) => {
     let o; try { o = JSON.parse(m.data); } catch (_) { return; }
     if (o.id && pend.has(o.id)) { pend.get(o.id)(o.result || {}); pend.delete(o.id); return; }
+    if (o.method === 'Runtime.bindingCalled' && o.params && o.params.name === 'cbClaudeBox') { slackAction(o.params.payload); return; }
     if (o.method !== 'Target.attachedToTarget') return;
     const { sessionId, targetInfo } = o.params;
     // a new tab or popup a page opened arrives twice: here under its opener and at the top level.
@@ -184,6 +227,12 @@ async function brandAsChrome() {
       return;
     }
     if (targetInfo.type === 'page') pageSessions.set(targetInfo.targetId, sessionId);
+    if (targetInfo.type === 'page' && SLACK_SCRIPT) {
+      send('Page.enable', {}, sessionId);
+      send('Runtime.enable', {}, sessionId);                                     // the binding reaches only an enabled Runtime
+      send('Runtime.addBinding', { name: 'cbClaudeBox', executionContextName: SLACK_WORLD }, sessionId);
+      send('Page.addScriptToEvaluateOnNewDocument', { source: SLACK_SCRIPT, worldName: SLACK_WORLD, runImmediately: true }, sessionId);
+    }
     // sent in order without waiting for the answers: the target runs them before it resumes, and a tab
     // window.open() made answers only once it runs (waiting here would hold it, and its opener, 10 s)
     if (brandMeta) send('Network.setUserAgentOverride', { userAgent: ua, userAgentMetadata: brandMeta }, sessionId);
@@ -509,7 +558,12 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
 function serve(req, res, rel) {
   let p; try { p = decodeURIComponent(String(rel || '').split('?')[0]); } catch (_) { p = ''; }
   let file;
-  if (p === '' || p === '/') file = VIEWER;
+  if (p === '' || p === '/') {
+    // the viewer page just loaded (a reload included) and nothing has claimed a key yet: place
+    // every window on-screen, or the tab renders black over a screen with no window in the clip
+    connected().then(() => { if (!shown) windowsNow().then((all) => { for (const x of all.keys()) placeWindow(x); }).catch((e) => log('place:', e.message)); }).catch(() => {});
+    file = VIEWER;
+  }
   else {
     const abs = path.resolve(NOVNC, '.' + path.posix.normalize('/' + p));
     if (!abs.startsWith(NOVNC + path.sep)) { res.writeHead(403); res.end(); return; }
@@ -554,4 +608,4 @@ function stop() {
   for (const k of ['vnc', 'chrome', 'xvfb']) { const p = procs[k]; if (p) try { p.kill('SIGTERM'); } catch (_) {} }
 }
 
-module.exports = { enabled, ensure, status, serve, upgrade, stop, resize, clipboardGet, clipboardPaste, openUrl, focus, closeWindows, setKeyResolver, slackWebUrl, _bridge, chromeMeta, CDP_PORT, SESSION_PORT, VNC_SOCK, PROFILE };
+module.exports = { enabled, ensure, status, serve, upgrade, stop, resize, clipboardGet, clipboardPaste, openUrl, focus, closeWindows, setKeyResolver, takeActions, _slackAction: slackAction, slackWebUrl, _bridge, chromeMeta, CDP_PORT, SESSION_PORT, VNC_SOCK, PROFILE };

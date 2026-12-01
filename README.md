@@ -83,7 +83,13 @@ session's windows close when it is archived or deleted. Claude drives the same b
 `playwright` tools, but through a filtered DevTools view (`127.0.0.1:9334/s/<session>`, set by
 `CB_SESSION`): it sees, opens and closes only its own session's tabs, never another session's or the
 shared window; a new page it opens lands in its session's window. While it works, the tab shows a pill
-with **Stop Claude**. In a chat session the first browser action asks
+with **Stop Claude**.
+**Slack → claude-box**: in Slack in the box browser, a message's **More actions** menu (next to
+**Copy link**) and a small bar on a hovered message offer **Start task in claude-box…** (the New
+session dialog, filled in with the message; the Slack thread goes into the message box) and **Quick
+session in claude-box** (a temp session that reads the thread at once). The box adds them through
+DevTools in an isolated world: Slack's own scripts cannot see or call them, and only a real click
+counts. It works only in the box browser, not in the Slack app or your own browser. In a chat session the first browser action asks
 once (**Allow for this session**), in any permission mode: what Claude does there, it does as you,
 in every site you signed in to. Chromium is reinstalled once a week on start (security updates; the
 logins stay), and `--tunnel` with `--browser` warns that the public address leads to that browser. The screen goes through
@@ -100,7 +106,7 @@ Option with the arrows and Backspace move and delete like on the Mac, held keys 
 clipboard goes both ways.
 
 **Context strip**: under the session's header, the pull requests, Slack threads and Jira issues the
-session deals with: links anywhere in its transcript, plus a task folder's issue and the PRs of its
+session deals with: links in what you and Claude wrote (not in what tools returned, such as a Slack search), plus a task folder's issue and the PRs of its
 branches. A PR shows `#number`, its state as one letter (O open, D draft, M merged, C closed), CI, review and comments (repo and title on hover); a Slack thread its
 channel and author; a Jira issue its status (Slack and Jira details come from the Today panel). One
 line while there is at most one of each, a line per kind once there are more. A click, or a click on

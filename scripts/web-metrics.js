@@ -4,6 +4,7 @@
 //   metrics(token) -> + session context, git branch and token spend from its transcript
 // /proc on Linux is NOT namespaced -> these are HOST values (inside the container too).
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { execFile } = require('child_process');
 const registry = require('./web-registry.js');
@@ -93,6 +94,29 @@ async function gitOf(cwd) {
   return { branch: b, dirty: !!(st && st.trim()) };
 }
 
+// the box's own cgroup (v2): cpu.stat + memory.current. CPU needs two samples like the host's,
+// but the footer polls every ~5 s, so the previous sample is kept in module state and each poll
+// is just one read of two small files. cpu is % of ALL host cores — the same scale the footer's
+// host CPU bar uses. total is the cgroup's memory limit; 'max' parses to NaN and becomes 0, and
+// the client then scales the bar by the host's RAM instead.
+let boxPrev = null;
+function boxSample() {
+  let cpu = null;
+  const um = /^usage_usec (\d+)/m.exec(readText('/sys/fs/cgroup/cpu.stat'));
+  if (um) {
+    const cur = { usec: Number(um[1]), at: Date.now() };
+    if (boxPrev && cur.usec > boxPrev.usec && cur.at > boxPrev.at) {
+      const cores = os.cpus().length || 1;
+      cpu = Math.round((cur.usec - boxPrev.usec) / 1e6 / ((cur.at - boxPrev.at) / 1000) / cores * 100);
+      cpu = Math.max(0, Math.min(100, cpu));
+    }
+    boxPrev = cur;
+  }
+  const used = parseInt(readText('/sys/fs/cgroup/memory.current'), 10) || 0;
+  const max = parseInt(readText('/sys/fs/cgroup/memory.max'), 10);
+  return { cpu, used, total: Number.isFinite(max) ? max : 0 };
+}
+
 async function metrics(token) {
   const c1 = cpuSample(); await sleep(200); const c2 = cpuSample();
   const dt = c2.total - c1.total, di = c2.idle - c1.idle;
@@ -107,6 +131,7 @@ async function metrics(token) {
     swap: { used: (mem.SwapTotal || 0) - (mem.SwapFree || 0), total: mem.SwapTotal || 0 },
     disk, ctx: null, git: null, spend: null,
   };
+  out.box = boxSample();
   const rec = token ? registry.get(token) : null;
   if (rec) {
     out.git = await gitOf(rec.cwd);
