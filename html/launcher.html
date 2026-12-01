@@ -1284,6 +1284,7 @@
         <button class="btn ghost" type="button" id="fnew">＋ Folder</button>
         <button class="btn ghost" type="button" id="fupbtn" title="Upload files here (or drop them on the list)">⇪ Upload</button>
         <button class="btn ghost" type="button" id="fclone">Clone from Git</button>
+        <button class="btn ghost" type="button" id="frepobtn" title="Base repos in repos/ that tasks take their clones from">Repos</button>
         <input type="file" id="fupload" multiple hidden>
       </div>
       <div class="fbar hidden" id="fsel"></div>
@@ -1311,6 +1312,7 @@
         </div>
       <div id="fup"></div>
       <div id="fjobs"></div>
+      <div id="tnote"></div>
       <div class="ftable" id="dirs"><div class="empty">loading…</div></div>
       <p class="fnote">Click a folder to open it; <b>Start session</b> (on hover) starts Claude there. Drop files from your computer onto the list or onto a folder to upload them; drag rows onto a folder to move them (hold ⌥/Alt to copy). ⌘/Ctrl-click or the checkboxes select several.</p>
       </div>
@@ -4922,10 +4924,11 @@ function fupload(list, dir, overwrite){
 }
 
 // forms
-function showForm(id){ ['fnewform','fcloneform'].forEach(function(f){ $(f).classList.toggle('hidden', f!==id || !$(f).classList.contains('hidden')); });
+function showForm(id){ ['fnewform','fcloneform','repopanel'].forEach(function(f){ $(f).classList.toggle('hidden', f!==id || !$(f).classList.contains('hidden')); });
   if(!$(id).classList.contains('hidden')) $(id).querySelector('input').focus(); }
 $('fnew').addEventListener('click', function(){ showForm('fnewform'); });
 $('fclone').addEventListener('click', function(){ showForm('fcloneform'); if(!$('fcloneform').classList.contains('hidden')) loadRepos(); });
+$('frepobtn').addEventListener('click', function(){ showForm('repopanel'); if(!$('repopanel').classList.contains('hidden')) loadTasks(); });
 // the clone picker: repos this GitHub account can reach (web-git.js), filtered by what is typed
 var GHREPOS=null;
 function loadRepos(){
@@ -5058,7 +5061,7 @@ function renderRepos(){
   var picked={}; [].forEach.call($('trepopick').querySelectorAll('input:checked'), function(i){ picked[i.value]=1; });
   $('trepopick').innerHTML=rs.length?'Repos: '+rs.map(function(r){
     return '<label><input type="checkbox" value="'+esc(r.name)+'"'+(picked[r.name]||rs.length===1?' checked':'')+'>'+esc(r.name)+'</label>'; }).join('')
-    :'No base repos — the task gets an empty folder (add repos under “Repos”).';
+    :'No base repos — the task gets an empty folder (add repos under “Repos” above).';
   var h='', running=false;
   (TDATA.jobs||[]).forEach(function(j){
     if(j.state==='running'){ running=true; h+='<div class="job"><span class="spin"></span><span>Adding <b>'+esc(j.name)+'</b>…</span></div>'; }
@@ -5100,6 +5103,24 @@ function openTaskMenu(slug, anchor){
   menuEl.style.left=Math.max(8, Math.min(r.right-w, innerWidth-w-8))+'px';
   menuEl.style.top=(r.bottom+hh+8<innerHeight ? r.bottom+4 : Math.max(8, r.top-hh-4))+'px';
 }
+// a progress line under the file list while a task action runs (adding a repo may clone it first)
+function taskNote(msg){
+  $('tnote').innerHTML=msg?'<div class="job"><span class="spin"></span><span>'+esc(msg)+'</span></div>':'';
+}
+// "Add repo" input -> what tasks/add-repos takes: a base repo name as is, owner/name or a URL for the
+// server to resolve, and a bare name that is not a base repo looked up among the GitHub account's repos
+function resolveRepo(n){
+  if((TDATA.repos||[]).some(function(r){ return r.name===n; }) || /[\/:]/.test(n)) return Promise.resolve(n);
+  var list=GHREPOS?Promise.resolve(GHREPOS):fetch('git/repos').then(function(r){ return r.json().then(function(o){
+    if(!r.ok) throw new Error(o.error||'failed'); GHREPOS=o.repos||[]; return GHREPOS; }); })
+    .catch(function(){ throw new Error('"'+n+'" is not a base repo, and the GitHub repo list is not available (Settings → GitHub). Type owner/name or a git URL.'); });
+  return list.then(function(rs){
+    var lo=n.toLowerCase(), hit=rs.filter(function(r){ return r.name.toLowerCase().split('/').pop()===lo; });
+    if(hit.length===1) return {url:hit[0].url};
+    if(!hit.length) throw new Error('no repo named "'+n+'" on your GitHub account. Type owner/name or a git URL.');
+    throw new Error('several repos are named "'+n+'": '+hit.map(function(r){ return r.name; }).join(', ')+'. Type owner/name.');
+  });
+}
 function taskAction(a, slug){
   var t=TBYSLUG[slug]; if(!t) return;
   var fail=function(what){ return function(e){ alert(what+': '+e.message); loadTasks(); }; };
@@ -5119,9 +5140,13 @@ function taskAction(a, slug){
   } else if(a==='repos'){
     var have={}; (t.repos||[]).forEach(function(r){ have[r.name]=1; });
     var free=(TDATA.repos||[]).filter(function(r){ return !have[r.name]; }).map(function(r){ return r.name; });
-    if(!free.length){ alert('All base repos are already in this task. Add more under “Repos”.'); return; }
-    var n=(prompt('Add which repo? ('+free.join(', ')+')', free[0])||'').trim(); if(!n) return;
-    tPost('add-repos',{slug:slug, repos:[n]}).then(loadTasks, fail('Could not add the repo'));
+    var n=(prompt('Add which repo?\n'+(free.length?'Base repos: '+free.join(', ')+'\n':'')+
+      'Or any GitHub repo: its name, owner/name or a git URL (cloned into repos/ first).', free[0]||'')||'').trim();
+    if(!n) return;
+    resolveRepo(n).then(function(r){
+      taskNote('Adding '+n+' to the task…');
+      return tPost('add-repos',{slug:slug, repos:[r]});
+    }).then(function(){ taskNote(''); loadTasks(); }, function(e){ taskNote(''); fail('Could not add the repo')(e); });
   }
 }
 $('tlist').addEventListener('click', function(e){

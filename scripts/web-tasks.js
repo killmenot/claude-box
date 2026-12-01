@@ -171,7 +171,7 @@ function writeGuide(dir, meta) {
     '- Every repository has its own CLAUDE.md, .claude/ settings and skills. Inside a repository follow its rules, not another repository\'s.',
     '- Commit, push and open the pull request in each repository separately, on the task\'s branch.',
     '- Other tasks may work on the same repositories at the same time in their own folders; do not touch them.',
-    '- To work on another repository, ask the user to add it to the task (task menu > Add repo); it appears here as a new folder.', '');
+    '- To work on another repository, ask the user to add it to the task: the task row "⋯" menu > Add repo, then type the repo name, owner/name or a git URL. It appears here as a new folder on the task branch.', '');
   try { fs.writeFileSync(f, lines.join('\n')); } catch (_) {}
 }
 
@@ -304,11 +304,24 @@ async function reopen(slug) {
   meta.archived = false; delete meta.archivedAt; writeMeta(dir, meta); writeGuide(dir, meta);
   return describe(dir, meta);
 }
+// What the user typed into "Add repo": a base repo name, a git URL, or GitHub "owner/name".
+// Anything but a base name becomes {url} (cloned into repos/ first when it is not there).
+const GIT_URL = /^(https?:\/\/|ssh:\/\/|git@[\w.-]+:)\S+$/;
+function repoRef(w) {
+  if (typeof w === 'object' && w) return w;
+  const s = String(w || '').trim().replace(/\.git$/, '');
+  if (GIT_URL.test(s)) return { url: s };
+  if (/^[\w.-]+\/[\w.-]+$/.test(s)) return { url: 'https://github.com/' + s + '.git' };
+  return s;
+}
 // names, or {url} of a GitHub repo (cloned into repos/ first when it is not there)
 async function addRepos(slug, names) {
   const { dir, meta } = bySlug(slug);
-  for (const w of (names || []).slice(0, 10)) {
-    const n = typeof w === 'object' && w ? await ensureBase(w.url) : String(w);
+  for (const w0 of (names || []).slice(0, 10)) {
+    const w = repoRef(w0);
+    if (typeof w === 'string' && !isRepo(path.join(REPOS, safeName(w))))
+      throw new Error('no base repo "' + w + '": give owner/name or a git URL');
+    const n = typeof w === 'object' ? await ensureBase(w.url) : w;
     if ((meta.repos || []).some((r) => r.name === n)) continue;
     meta.repos.push(await cutClone(n, path.join(dir, safeName(n)), meta.branch));
     writeMeta(dir, meta);
@@ -361,4 +374,4 @@ function taskRepoDirs(cwd) {
   return (meta.repos || []).map((r) => path.join(cwd, r.name)).filter((d) => isRepo(d));
 }
 
-module.exports = { syncBases, startSync, taskRepoDirs, isWorktree, list, open, archive, reopen, addRepos, refresh, forget, addRepo, slugify, remoteId, ensureBase, TASKS, REPOS };
+module.exports = { syncBases, startSync, taskRepoDirs, isWorktree, list, open, archive, reopen, addRepos, refresh, forget, addRepo, slugify, remoteId, repoRef, ensureBase, TASKS, REPOS };
