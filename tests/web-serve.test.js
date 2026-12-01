@@ -54,6 +54,10 @@ test('metrics: host numbers without a token, nulls for the session part', { skip
   const m = await metrics('');
   assert.ok(m.mem.total > 0);
   assert.ok(m.cpu >= 0 && m.cpu <= 100);
+  // the box's own cgroup: memory.current is always there in the image; the first poll may
+  // not have a CPU sample yet (the delta needs a second call)
+  assert.ok(m.box && m.box.used > 0);
+  assert.ok(m.box.cpu === null || (m.box.cpu >= 0 && m.box.cpu <= 100));
   assert.strictEqual(m.ctx, null);
   assert.strictEqual(m.git, null);
 });
