@@ -13,14 +13,31 @@ in ANY session and expect the same shape every time.
 ## How to answer
 
 1. Scan THIS session's history above: the user's requests, your actions, tool results, commits,
-   test runs, deployments. Facts only — do not invent status, do not run new commands unless a
-   key fact is genuinely missing from the history.
-2. Answer in the user's language (this is usually Russian). Shape — always the same:
+   test runs, deployments. Facts only — do not invent status.
+2. **If the session mentions a GitHub pull request** (a PR the session created, pushed to, or was
+   asked to review), check its live state with gh — this is the one allowed "new command", it takes
+   seconds and the status is the thing that changes outside the session:
+   ```
+   gh pr view <URL-or-owner/repo#number> --json state,isDraft,reviewDecision,comments,reviews,statusCheckRollup
+   ```
+   From it decide: **approved** · **changes requested** · **awaiting review** (open, no reviews) ·
+   **merged** · **closed** · **draft**; CI from `statusCheckRollup` (green / failing / pending);
+   count of unresolved comments; the topics of the comments (one short phrase each).
+3. Answer in the user's language (this is usually Russian). Shape — always the same:
 
    - **One line**: `Задача: <what this session is about, in a few words>`.
    - **One line**: `Где мы: <the current state in one sentence>`.
-   - **One markdown table, 3 columns, up to ~10 rows**:
-
+   - **If there is a PR** — a **PR block** right after the two lines, before the table:
+     ```
+     **PR <owner/repo#number>** — <approved | не одобрен: N комментариев | ждёт ревью | merged | draft> · CI <✓|✗|…>
+     <topic of comment 1> — <нужно действие / отвечено>
+     <topic of comment 2> — …
+     ```
+     If the PR is approved and not merged — the block says so explicitly (это готово к merge).
+     If there are unresolved comments — each one with «требуется действие». If gh fails or there
+     is no PR — no block, and nothing about it in the answer.
+   - **One markdown table, 3 columns, up to ~10 rows** (the PR rows live in the block above, so the
+     table stays about the work itself):
      ```
      | Статус | Направление | Что требуется / следующий шаг |
      |---|---|---|
@@ -28,16 +45,22 @@ in ANY session and expect the same shape every time.
      | 🔄 | … | … |
      | ⚠️ | … | что нужно от пользователя |
      ```
-
-   Status icons: ✅ done · 🔄 in progress · ⚠️ needs the user / blocked · ❌ failed or dropped ·
-   ➡️ planned next. At most 2-3 rows may use ➡️ for next steps — the table ENDS with them.
-   Columns stay narrow (short phrases, no sentences), so the table fits a phone screen.
-3. **Nothing else.** No summary prose after or before beyond the two lines and the table, no
-   "let me know if…" boilerplate. If the user then asks to expand a row — answer normally.
+   - Status icons: ✅ done · 🔄 in progress · ⚠️ needs the user / blocked · ❌ failed or dropped ·
+     ➡️ planned next. At most 2-3 rows may use ➡️ for next steps — the table ENDS with them.
+   - Columns stay narrow (short phrases, no sentences), so the table fits a phone screen.
+4. **Signals, if the history mentions them** — Slack threads or Jira issues the session dealt with:
+   one line each after the PR block («Сигналы:»), only what was left open — «тебя тегнули в тред, не
+   ответил», «в Jira появился комментарий». Nothing invented: only threads the session itself touched.
+5. **Nothing else.** No summary prose after or before, no "let me know if…" boilerplate. If the
+   user then asks to expand a row — answer normally.
 
 ## Notes
 
+- The right-hand panel shows the same information as a live card (auto-collected); this skill is
+  the manual, on-demand version of that card — keep the shapes identical.
 - For an ops/monitoring session (periodic probes), summarize: what is watched, alarms since the
   last resume, current readings.
+- For a research session (no ticket, no PR): the table lists the findings instead of work items,
+  and the last rows are the decision asked from the user (оформлять ли задачу и как).
 - If the session has almost no content, say so in one line and still render the tiny table.
 - If the user passes an argument (e.g. «резюме по артефактам»), narrow the table to that topic.

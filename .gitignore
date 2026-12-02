@@ -15,6 +15,9 @@ certs/*.key
 *~
 .DS_Store
 
+# local artifact previews (claude-box's show_artifact)
+.artifacts/
+
 # Windows: generated icon/shortcut (make-claude-shortcut.ps1)
 claude.ico
 *.lnk

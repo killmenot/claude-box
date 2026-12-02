@@ -1052,6 +1052,34 @@
   .rpsec .rpsub{padding:6px 18px 2px;font-size:10.5px;color:var(--mute);font-weight:600;text-transform:uppercase;letter-spacing:.06em}
   .rpsec .rpsub2{margin:0}.rpsec .rpsub2>summary{padding:4px 18px;font-size:11.5px;color:var(--slate);cursor:pointer}
   .rpsec>*:last-child{margin-bottom:8px}
+  /* the session brief: task, where we are, PR rows, signals, questions, action buttons */
+  .rpbrf{padding:2px 18px 4px;font-size:12px}
+  .rpbrf .bt{font-weight:600;color:var(--ink);line-height:1.35}
+  .rpbrf .bd{color:var(--slate);margin-top:3px;line-height:1.45}
+  .rpbrf .wh{color:var(--body);margin-top:5px;line-height:1.45}
+  .rpbrf .wh b{color:var(--slate);font-weight:600}
+  .rpbrf .chips{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0 2px}
+  .rpbrf .chip{font-size:10px;background:var(--bubble);border:1px solid var(--line);color:var(--slate);border-radius:6px;padding:1px 6px}
+  .rpbrf table{width:100%;border-collapse:collapse;margin-top:5px}
+  .rpbrf td{padding:2px 4px;border-top:1px solid var(--line);vertical-align:top;color:var(--body)}
+  .rpbrf td:first-child{white-space:nowrap;width:22px}
+  .rpbrf .sig{border:1px solid var(--line);border-radius:8px;background:var(--bubble);padding:5px 8px;margin-top:6px}
+  .rpbrf .sig .si{display:flex;gap:6px;padding:1px 0;font-size:11px;color:var(--body);align-items:flex-start}
+  .rpbrf .sig .si i{flex:none;margin-top:4px;width:7px;height:7px;border-radius:50%}
+  .rpbrf .sig .si i.t{background:var(--wait)} .rpbrf .sig .si i.n{background:#2563eb} .rpbrf .sig .si i.o{background:var(--mute)}
+  .rpbrf .sig .si small{color:var(--mute);display:block;font-size:10px}
+  .rpbrf .qs{margin-top:6px}
+  .rpbrf .qq{background:rgba(224,161,0,.08);border:1px solid rgba(224,161,0,.3);border-radius:8px;padding:6px 8px;margin-top:5px}
+  .rpbrf .qq .qt{color:var(--body);line-height:1.45}
+  .rpbrf .qq .qa{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px}
+  .rpbrf .qq .qa button{border:1px solid var(--line);background:var(--panel);color:var(--body);font-size:11px;border-radius:7px;padding:3px 8px;cursor:pointer}
+  .rpbrf .qq .qa button:hover{background:var(--hover)}
+  .rpbrf .abtns{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
+  .rpbrf .abtns button{border:1px solid var(--line);background:var(--panel);color:var(--ink);font-size:11.5px;border-radius:8px;padding:5px 9px;cursor:pointer}
+  .rpbrf .abtns button.pri{border-color:var(--iris);background:var(--iris);color:#fff}
+  .rpbrf .abtns button:hover{filter:brightness(1.08)}
+  .rpbrf .abtns button:disabled{opacity:.55;cursor:default}
+  .rpbrf .sent{color:var(--live);font-size:11px;margin-top:6px}
   .rpi{position:relative;display:block;margin:1px 8px;padding:6px 30px 6px 10px;border-radius:9px;cursor:pointer}
   .rpi:hover{background:var(--hover)}
   .rpi .rphide{position:absolute;right:6px;top:6px;display:none;border:0;background:var(--panel);color:var(--mute);border-radius:5px;
@@ -5646,6 +5674,9 @@ function rpRender(){
       hk:same?same.hk:'need:'+(n.url||n.title), hs:same?same.hs:''}; })));
   // a block shows only when its connector is there (a.sources from the last agent run; old snapshots: all)
   var on=function(k){ return !a.sources || a.sources[k]!==false; };
+  if(rpOn()) briefMaybeLoad();
+  if(RP.brief && (RP.brief.prs.length || RP.brief.desc || RP.brief.questions.length || (RP.brief.signals && (RP.brief.signals.slack.length || RP.brief.signals.jira.length))))
+    h+=rpSec('brief','Current task', bAgeTag(RP.brief), briefHtml(RP.brief), 0);
   if(on('calendar')) h+=rpTimeline(cal, now);
   if(needs.length) h+='<div class="rpneeds" title="Needs me">'+needs.join('')+'</div>';
   var gb='';
@@ -5670,6 +5701,95 @@ function rpRender(){
   if(d.agentError) f.push('<span class="err">'+esc(d.agentError)+'</span>');
   f=f[0]+f.slice(1).join(' · '); if(f!==RP.foot){ RP.foot=f; $('rpfoot').innerHTML=f; }
 }
+// ---- the session brief (web-brief.js): the active session's task, PRs, signals, actions ----
+// Collected mostly deterministically on the server; the buttons send ready prompts to the session.
+RP.brief=null; RP.briefKey=null; RP.briefTimer=null; RP.briefPoll=null;
+function briefMaybeLoad(force){
+  if(!rpOn()) return;
+  var p=PANES[ACTIVE];
+  var key=p&&(p.token||('cwd:'+p.cwd));
+  if(!key){ if(RP.brief){ RP.brief=null; rpRender(); } return; }
+  if(!force && RP.briefKey===key && RP.brief && !RP.brief.building){
+    if(!RP.briefTimer) RP.briefTimer=setTimeout(function(){ RP.briefTimer=null; briefMaybeLoad(true); }, 60000);
+    return;
+  }
+  if(p.briefBusy) return;
+  p.briefBusy=true;
+  fetch('brief?'+(p.token?'id='+encodeURIComponent(p.token):'cwd='+encodeURIComponent(p.cwd))+(force?'&refresh=1':''))
+    .then(function(r){ return r.ok?r.json():null; }).then(function(d){
+      p.briefBusy=false; if(!d) return;
+      var wasBuilding=RP.brief&&RP.brief.building;
+      RP.briefKey=key; RP.brief=d; rpRender();
+      if(d.building && !RP.briefPoll) RP.briefPoll=setTimeout(function(){ RP.briefPoll=null; briefMaybeLoad(true); }, 3000);
+      if(wasBuilding && !d.building && RP.briefPoll){ clearTimeout(RP.briefPoll); RP.briefPoll=null; }
+    }, function(){ p.briefBusy=false; });
+}
+function bAgeTag(b){
+  var s=Math.floor((Date.now()-b.at)/1000);
+  return ago(s)+((b.model===null)?' · template':'')+(b.building?' · …':'');
+}
+function briefHtml(b){
+  var prs=b.prs||[], sig=b.signals||{}, qs=b.questions||[], acts=b.actions||[];
+  var h='<div class="rpbrf">';
+  h+='<div class="bt">'+esc(b.task)+'</div>';
+  if(b.desc) h+='<div class="bd">'+esc(b.desc)+'</div>';
+  if(b.where) h+='<div class="wh"><b>Where we are:</b> '+esc(b.where)+'</div>';
+  if(prs.length || (b.git&&b.git.branch)){
+    h+='<div class="chips">';
+    for(const p of prs) h+='<span class="chip"><b>'+esc(p.key.split('#').pop())+'</b> · '+esc(p.key.split('#')[0])+(p.state?' · '+esc(p.state):'')+'</span>';
+    if(b.git&&b.git.branch) h+='<span class="chip">⎇ '+esc(b.git.branch)+'</span>';
+    if(b.git&&b.git.unpushed>0) h+='<span class="chip">'+b.git.unpushed+' unpushed</span>';
+    if(b.git&&b.git.dirty) h+='<span class="chip">uncommitted</span>';
+    h+='</div>';
+    if(prs.length){ h+='<table>';
+      for(const p of prs){
+        var st=p.review==='approved'?'<span class="okc">approved</span>'
+          :p.review==='changes'?'<span class="badc">changes requested</span>'
+          :p.state==='merged'?'<span class="okc">merged</span>'
+          :p.state==='draft'?'<span class="mutc">draft</span>'
+          :(p.comments>0?'<span class="warnc">'+p.comments+' comment'+(p.comments>1?'s':'')+'</span>':'<span class="mutc">awaiting review</span>');
+        if(p.ci==='fail') st+=' <span class="badc">· CI ✗</span>'; else if(p.ci==='ok') st+=' <span class="okc">· CI ✓</span>';
+        h+='<tr><td>'+(p.own?'⎇':'#')+'</td><td>'+esc(p.key)+(p.title?' — '+esc(p.title):'')+'</td><td style="text-align:right">'+st+'</td></tr>';
+      }
+      h+='</table>';
+    }
+  }
+  var sigs=[];
+  (sig.slack||[]).forEach(function(s){ sigs.push({i:'t', t:'Slack · '+esc(s.channel||'thread')+(s.from?' — '+esc(s.from):''), url:s.url}); });
+  (sig.jira||[]).forEach(function(j){ sigs.push({i:'n', t:'Jira · '+esc(j.key)+(j.status?' — '+esc(j.status):''), url:j.url}); });
+  if(sigs.length){ h+='<div class="sig"><div class="st" style="font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);margin-bottom:4px">Signals · threads & mentions</div>';
+    for(const s of sigs){ h+='<div class="si"><i class="'+s.i+'"></i><span>'+(s.url?'<a href="'+esc(s.url)+'" target="_blank" rel="noopener" style="color:inherit">'+s.t+'</a>':s.t)+'</span></div>'; }
+    h+='</div>'; }
+  if(qs.length){ h+='<div class="qs"><div class="at" style="font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--mute)">Questions for you</div>';
+    for(const q of qs){ h+='<div class="qq"><div class="qt">'+esc(q.text)+'</div>';
+      if(q.perm) h+='<div class="qa"><span class="mutc" style="font-size:10.5px;color:var(--mute)">answer in the chat (permission '+esc(q.perm.tool)+')</span></div>';
+      else { h+='<div class="qa">';
+        for(const a of (q.answers||[])) h+='<button type="button" data-bsend="'+esc(a)+'">'+esc(a)+'</button>';
+        h+='</div>'; }
+      h+='</div>'; }
+    h+='</div>'; }
+  if(acts.length){ h+='<div class="acts"><div class="at" style="font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--mute)">Actions — a click sends it to the session</div><div class="abtns">';
+    for(const a of acts) h+='<button type="button"'+(acts[0]===a?' class="pri"':'')+' data-bsend="'+esc(a.text)+'" title="'+esc(a.text)+'">'+esc(a.label)+'</button>';
+    h+='</div><div class="sent" hidden></div></div>'; }
+  if(!prs.length && !qs.length && !acts.length && !b.desc) h+='<div class="bd mutc">nothing collected yet</div>';
+  return h+'</div>';
+}
+function briefSend(text, btn){
+  var p=PANES[ACTIVE]; if(!p || !text) return;
+  if(p.mode && p.mode!=='chat' && !confirm('Send this command to the console of this session folder?')) return;
+  if(btn){ btn.disabled=true; }
+  fetch('brief/act',{method:'POST',headers:{'content-type':'application/json'},
+    body:JSON.stringify({token:p.token,op:'send',text:text})})
+    .then(function(r){ return r.json(); }).then(function(o){
+      if(o&&o.ok){ if(btn){ var old=btn.textContent; btn.textContent='✓ sent'; btn.classList.add('sent');
+        setTimeout(function(){ btn.textContent=old; btn.classList.remove('sent'); btn.disabled=false; }, 1600); } }
+      else { btn.disabled=false; alert('Could not send: '+((o&&o.error)||'unknown')); }
+    }, function(){ if(btn) btn.disabled=false; });
+}
+$('rpbody').addEventListener('click', function(e){
+  var b=e.target.closest('[data-bsend]');
+  if(b) briefSend(b.getAttribute('data-bsend'), b);
+});
 function rpHide(it, unhide){
   var key=it.getAttribute('data-hk'), d=RP.data; if(!key || !d) return;
   d.hidden=d.hidden||{};
