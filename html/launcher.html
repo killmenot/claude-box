@@ -1080,6 +1080,11 @@
   .rpbrf .abtns button:hover{filter:brightness(1.08)}
   .rpbrf .abtns button:disabled{opacity:.55;cursor:default}
   .rpbrf .sent{color:var(--live);font-size:11px;margin-top:6px}
+  /* draggable width for the right panel */
+  #rpanel{position:relative}
+  #rpgrip{position:absolute;left:-3px;top:0;bottom:0;width:7px;cursor:col-resize;z-index:5}
+  #rpgrip::after{content:"";position:absolute;left:3px;top:0;bottom:0;width:1px;background:var(--line)}
+  #rpgrip:hover::after,#rpgrip.drag::after{width:3px;left:2px;background:var(--iris)}
   .rpi{position:relative;display:block;margin:1px 8px;padding:6px 30px 6px 10px;border-radius:9px;cursor:pointer}
   .rpi:hover{background:var(--hover)}
   .rpi .rphide{position:absolute;right:6px;top:6px;display:none;border:0;background:var(--panel);color:var(--mute);border-radius:5px;
@@ -1320,6 +1325,7 @@
   <div class="af" id="artfoot"><i></i><span></span></div>
 </aside>
 <aside id="rpanel">
+  <div id="rpgrip" title="Drag to resize the panel"></div>
   <div class="rph"><h3>Today</h3>
     <button class="iconbtn" type="button" id="rprefresh" title="Refresh now (GitHub instantly; calendar, Jira and Slack take about a minute)">↻</button>
     <button class="iconbtn" type="button" id="rpclose" title="Hide the panel">✕</button></div>
@@ -5674,9 +5680,13 @@ function rpRender(){
       hk:same?same.hk:'need:'+(n.url||n.title), hs:same?same.hs:''}; })));
   // a block shows only when its connector is there (a.sources from the last agent run; old snapshots: all)
   var on=function(k){ return !a.sources || a.sources[k]!==false; };
-  if(rpOn()) briefMaybeLoad();
-  if(RP.brief && (RP.brief.prs.length || RP.brief.desc || RP.brief.questions.length || (RP.brief.signals && (RP.brief.signals.slack.length || RP.brief.signals.jira.length))))
+  var pAct=PANES[ACTIVE], actKey=pAct&&(pAct.token||('cwd:'+pAct.cwd));
+  if(rpOn() && actKey) briefMaybeLoad();
+  // only the ACTIVE session's brief: a stale one from the previous session is worse than none
+  if(rpOn() && RP.brief && RP.briefKey===actKey)
     h+=rpSec('brief','Current task', bAgeTag(RP.brief), briefHtml(RP.brief), 0);
+  else if(rpOn() && actKey && RP.briefKey!==actKey)
+    h+=rpSec('brief','Current task', '…', '<div class="rpbrf"><div class="bd mutc">collecting…</div></div>', 0);
   if(on('calendar')) h+=rpTimeline(cal, now);
   if(needs.length) h+='<div class="rpneeds" title="Needs me">'+needs.join('')+'</div>';
   var gb='';
@@ -5759,29 +5769,35 @@ function bAgeTag(b){
 }
 function briefHtml(b){
   var prs=b.prs||[], sig=b.signals||{}, qs=b.questions||[], acts=b.actions||[];
+  var raw=(b.task||'').replace(/^task:\s*/i,'');
+  var cut=raw.split(/(?:[.!?]\s|\n)/,1)[0].trim();
+  var task=clip(cut.length>8?cut:raw, 110);
+  var desc=(b.desc&&b.desc.slice(0,60)!==task.slice(0,60))?b.desc:'';
+  var where=(b.where||'').replace(/^where we are:\s*/i,'');
   var h='<div class="rpbrf">';
-  h+='<div class="bt">'+esc(b.task)+'</div>';
-  if(b.desc) h+='<div class="bd">'+esc(b.desc)+'</div>';
-  if(b.where) h+='<div class="wh"><b>Where we are:</b> '+esc(b.where)+'</div>';
-  if(prs.length || (b.git&&b.git.branch)){
+  h+='<div class="bt">'+esc(task)+'</div>';
+  if(desc) h+='<div class="bd">'+esc(desc)+'</div>';
+  if(where) h+='<div class="wh"><b>Where we are:</b> '+esc(where)+'</div>';
+  if(b.git&&b.git.branch&&(b.git.unpushed>0||b.git.dirty)){
     h+='<div class="chips">';
-    for(const p of prs) h+='<span class="chip"><b>'+esc(p.key.split('#').pop())+'</b> · '+esc(p.key.split('#')[0])+(p.state?' · '+esc(p.state):'')+'</span>';
-    if(b.git&&b.git.branch) h+='<span class="chip">⎇ '+esc(b.git.branch)+'</span>';
-    if(b.git&&b.git.unpushed>0) h+='<span class="chip">'+b.git.unpushed+' unpushed</span>';
-    if(b.git&&b.git.dirty) h+='<span class="chip">uncommitted</span>';
+    if(b.git.unpushed>0) h+='<span class="chip">'+b.git.unpushed+' unpushed</span>';
+    if(b.git.dirty) h+='<span class="chip">uncommitted changes</span>';
     h+='</div>';
-    if(prs.length){ h+='<table>';
-      for(const p of prs){
-        var st=p.review==='approved'?'<span class="okc">approved</span>'
-          :p.review==='changes'?'<span class="badc">changes requested</span>'
-          :p.state==='merged'?'<span class="okc">merged</span>'
-          :p.state==='draft'?'<span class="mutc">draft</span>'
-          :(p.comments>0?'<span class="warnc">'+p.comments+' comment'+(p.comments>1?'s':'')+'</span>':'<span class="mutc">awaiting review</span>');
-        if(p.ci==='fail') st+=' <span class="badc">· CI ✗</span>'; else if(p.ci==='ok') st+=' <span class="okc">· CI ✓</span>';
-        h+='<tr><td>'+(p.own?'⎇':'#')+'</td><td>'+esc(p.key)+(p.title?' — '+esc(p.title):'')+'</td><td style="text-align:right">'+st+'</td></tr>';
-      }
-      h+='</table>';
+  }
+  if(prs.length){
+    h+='<table>';
+    for(const p of prs){
+      var st=p.review==='approved'?'<span class="okc">approved</span>'
+        :p.review==='changes'?'<span class="badc">changes requested</span>'
+        :p.state==='merged'?'<span class="okc">merged</span>'
+        :p.state==='draft'?'<span class="mutc">draft</span>'
+        :(p.comments>0?'<span class="warnc">'+p.comments+' comment'+(p.comments>1?'s':'')+'</span>':'<span class="mutc">awaiting review</span>');
+      if(p.ci==='fail') st+=' <span class="badc">· CI ✗</span>'; else if(p.ci==='ok') st+=' <span class="okc">· CI ✓</span>';
+      h+='<tr><td>#</td><td><b>'+esc(p.key)+'</b>'+(p.title?'<div style="color:var(--mute);font-size:11px">'+esc(p.title)+'</div>':'')+'</td><td style="text-align:right;white-space:nowrap">'+st+'</td></tr>';
+      for(const c of (p.lastComments||[]).slice(0,2))
+        h+='<tr><td></td><td colspan="2" style="border-top:0;padding-top:0"><div style="border-left:2px solid var(--line);padding:1px 8px;color:var(--mute);font-size:11px">'+(c.by?'<b style="color:var(--body)">'+esc(c.by)+':</b> ':'')+esc(c.body)+'</div></td></tr>';
     }
+    h+='</table>';
   }
   var sigs=[];
   (sig.slack||[]).forEach(function(s){ sigs.push({i:'t', t:'Slack · '+esc(s.channel||'thread')+(s.from?' — '+esc(s.from):''), url:s.url}); });
@@ -5799,8 +5815,8 @@ function briefHtml(b){
     h+='</div>'; }
   if(acts.length){ h+='<div class="acts"><div class="at" style="font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--mute)">Actions — a click sends it to the session</div><div class="abtns">';
     for(const a of acts) h+='<button type="button"'+(acts[0]===a?' class="pri"':'')+' data-bsend="'+esc(a.text)+'" title="'+esc(a.text)+'">'+esc(a.label)+'</button>';
-    h+='</div><div class="sent" hidden></div></div>'; }
-  if(!prs.length && !qs.length && !acts.length && !b.desc) h+='<div class="bd mutc">nothing collected yet</div>';
+    h+='</div><div class="sent" id="rpbrfsent" hidden></div></div>'; }
+  if(!prs.length && !qs.length && !acts.length && !desc && !b.where) h+='<div class="bd mutc">nothing collected yet</div>';
   return h+'</div>';
 }
 function briefSend(text, btn){
@@ -5809,18 +5825,42 @@ function briefSend(text, btn){
   if(btn){ btn.disabled=true; }
   // the server route when the box has the brief module; otherwise the Inbox send path
   var url=RP.briefMode==='local'?'inbox/act':'brief/act';
-  var body=RP.briefMode==='local'?{token:p.token,op:'send',text:text}:{token:p.token,op:'send',text:text};
+  var body={token:p.token,op:'send',text:text};
   fetch(url,{method:'POST',headers:{'content-type':'application/json'}, body:JSON.stringify(body)})
     .then(function(r){ return r.json(); }).then(function(o){
-      if(o&&o.ok){ if(btn){ var old=btn.textContent; btn.textContent='✓ sent'; btn.classList.add('sent');
-        setTimeout(function(){ btn.textContent=old; btn.classList.remove('sent'); btn.disabled=false; }, 1600); } }
-      else { btn.disabled=false; alert('Could not send: '+((o&&o.error)||'unknown')); }
+      if(o&&o.ok){
+        var sent=$('rpbrfsent');                                   // persistent proof: what went to the chat
+        if(sent){ sent.hidden=false; sent.textContent='✓ sent to the chat: '+text; }
+        if(btn){ var old=btn.textContent; btn.textContent='✓'; btn.classList.add('sent');
+          setTimeout(function(){ btn.textContent=old; btn.classList.remove('sent'); btn.disabled=false; }, 1600); }
+      } else { btn.disabled=false; alert('Could not send: '+((o&&o.error)||'unknown')); }
     }, function(){ if(btn) btn.disabled=false; });
 }
 $('rpbody').addEventListener('click', function(e){
   var b=e.target.closest('[data-bsend]');
   if(b) briefSend(b.getAttribute('data-bsend'), b);
 });
+// ---- draggable width of the right panel: drag the left edge, persisted per browser ----
+(function(){
+  var saved=parseInt(ls('cb.rpw')||'',10);
+  if(saved>=240) document.documentElement.style.setProperty('--rp', saved+'px');
+  var grip=$('rpgrip');
+  grip.addEventListener('mousedown', function(e){
+    e.preventDefault(); grip.classList.add('drag');
+    var move=function(ev){
+      var w=Math.max(240, Math.min(window.innerWidth-80, window.innerWidth-ev.clientX));
+      document.documentElement.style.setProperty('--rp', w+'px');
+    };
+    var up=function(ev){
+      document.removeEventListener('mousemove',move); document.removeEventListener('mouseup',up);
+      grip.classList.remove('drag');
+      var w=window.innerWidth-ev.clientX;
+      if(w>=240) ls('cb.rpw', String(w));
+    };
+    document.addEventListener('mousemove',move); document.addEventListener('mouseup',up);
+  });
+  grip.addEventListener('dblclick', function(){ ls('cb.rpw',''); document.documentElement.style.setProperty('--rp',''); });
+})();
 function rpHide(it, unhide){
   var key=it.getAttribute('data-hk'), d=RP.data; if(!key || !d) return;
   d.hidden=d.hidden||{};

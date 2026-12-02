@@ -62,7 +62,8 @@ test('get: first call builds in the background and reports building; the manifes
   assert.strictEqual(m.git.unpushed, 2);
   assert.ok(m.actions.some((a) => a.label.startsWith('Fix review comments')));
   assert.ok(m.actions.some((a) => a.label === 'Merge #7'));
-  assert.ok(m.where.startsWith('Where we are:'), 'template narrative: ' + m.where);
+  assert.ok(m.where.includes('changes requested'), 'template narrative: ' + m.where);
+  assert.ok(!/^where we are/i.test(m.where), 'the UI adds the label, not the text');
 });
 
 test('signals: the Slack thread and the Jira issue from the session, capped', async () => {

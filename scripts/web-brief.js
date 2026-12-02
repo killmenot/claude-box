@@ -122,9 +122,11 @@ function briefPrompt(task, facts, tailText) {
     '',
     'Return JSON:',
     '- desc: 1-2 short sentences: what this task/session is about (for someone who forgot it).',
-    '- where: 1-2 short sentences: where things stand now — what was just done, what came back',
-    '  (review comments, questions), what is expected next. Concrete, no filler.',
-    'Write in the language the owner uses in the session.',
+    '  Do not repeat the task title verbatim — add what it is beyond the title.',
+    '- where: 1-3 short sentences: where things stand now — what was just done, what came back',
+    '  (review comments with their topics, questions), what is expected next. Concrete, no filler.',
+    '  NEVER start it with "Where we are" — that label is added by the UI.',
+    'Write desc and where in the SAME language the owner writes in (see the USER: lines).',
     '',
     'Task: ' + task, 'Facts: ' + facts,
     fence, (tailText || '').slice(0, 9000), fence,
@@ -161,16 +163,24 @@ async function modelNarrative(task, facts, tailText) {
 }
 function templateNarrative(m) {
   const bits = [];
-  for (const p of m.prs.slice(0, 2)) {
+  for (const p of m.prs.slice(0, 3)) {
     const st = p.review === 'approved' ? 'approved' : p.review === 'changes' ? 'changes requested'
-      : p.comments > 0 ? p.comments + ' review comment' + (p.comments > 1 ? 's' : '') : 'awaiting review';
+      : p.comments > 0 ? p.comments + ' review comment' + (p.comments > 1 ? 's' : '') : p.state === 'merged' ? 'merged' : 'awaiting review';
     bits.push(`${p.key}: ${st}${p.ci === 'fail' ? ', CI failing' : p.ci === 'ok' ? ', CI green' : ''}`);
+    for (const c of (p.lastComments || []).slice(0, 1)) bits.push(`${p.key}: ${c.by ? c.by + ' asks: ' : ''}${c.body}`);
   }
   if (m.git && m.git.unpushed > 0) bits.push(`${m.git.unpushed} unpushed commit${m.git.unpushed > 1 ? 's' : ''}`);
+  if (m.questions && m.questions.length) bits.push(m.questions[0].text);
   return {
-    desc: m.desc || (m.task + (m.cwd ? ' · ' + m.cwd : '')),
-    where: bits.length ? 'Where we are: ' + bits.join(' · ') + '.' : 'Where we are: the session is idle, nothing pending was collected.',
+    desc: '',
+    where: bits.length ? bits.join(' · ') : 'The session is idle; nothing pending was collected.',
   };
+}
+// the session title is often the whole first prompt: keep the first sentence, ~1 line
+function shortTask(task) {
+  const s = String(task || '').replace(/^task:\s*/i, '');
+  const cut = s.split(/(?:[.!?]\s|\n)/, 1)[0].trim();
+  return clip(cut.length > 8 ? cut : s, 110);
 }
 
 // ---------- the manifest ----------
@@ -198,7 +208,7 @@ async function rebuild(token, r) {
   const prs = items.filter((i) => i.kind === 'pr').slice(0, 6).map((i) => ({
     key: i.key, url: i.url || '', number: i.number || 0, repo: String(i.key || '').split('#')[0],
     title: clip(i.title || '', 160), state: i.state || '', ci: i.ci || '', review: i.review || '',
-    comments: i.comments || 0, own: !!i.own }));
+    comments: i.comments || 0, lastComments: i.lastComments || [], own: !!i.own }));
   const signals = {
     slack: items.filter((i) => i.kind === 'slack').slice(0, 4)
       .map((i) => ({ channel: i.channelName || i.channel || '', from: i.from || '', url: i.url || '' })),
@@ -212,13 +222,16 @@ async function rebuild(token, r) {
   const questions = perms.map((p) => ({ text: permText(p), perm: { id: p.id, tool: p.tool }, answers: [] }))
     .concat(questionsFromTail(tail, 2));
   const kind = prs.length ? 'pr' : 'research';
-  const task = (r && (r.title || r.name)) || (cwd ? path.basename(cwd) : token);
-  const facts = JSON.stringify({ prs: prs.map((p) => ({ key: p.key, state: p.state, review: p.review, comments: p.comments, ci: p.ci })),
+  const task = shortTask((r && (r.title || r.name)) || (cwd ? path.basename(cwd) : token));
+  const facts = JSON.stringify({ prs: prs.map((p) => ({ key: p.key, state: p.state, review: p.review,
+      comments: p.comments, ci: p.ci, lastComments: p.lastComments })),
     git, questions: questions.map((q) => q.text) });
   const m = manifest(token, r, { prs, signals, questions, git, kind, task });
   m.desc = tail && tail.text ? clip((tail.text.match(/USER: ([^\n]+)/) || [])[1] || '', 200) : '';
   try { const n = await modelNarrative(task, facts, tail && tail.text); m.desc = n.desc || m.desc; m.where = n.where; }
   catch (_) { Object.assign(m, templateNarrative(m)); }
+  m.where = m.where.replace(/^where we are:\s*/i, '');
+  if (m.desc && m.task && m.desc.slice(0, 60) === m.task.slice(0, 60)) m.desc = '';   // do not repeat the title
   m.actions = actionsFor(m);
   try {
     saveJson(path.join(DIR, token + '.json'), JSON.stringify(m));
