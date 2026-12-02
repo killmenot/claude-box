@@ -14,6 +14,12 @@
 # container comes back on its own (compose: restart unless-stopped) with the new modules, and
 # the sessions are restored from the registry (web-serve.js does registry.restore on start).
 #
+# Off unless the box's env file has UPDATE_IN_PLACE=1: it rewrites the running server's files as root
+# through the host's Docker socket, so it is an owner's choice, never a default (and it needs the box
+# started with Docker access, ./claude-box --docker). What it copies lives only in this container:
+# a new image (./claude-box --restart on the host) replaces it, and a change that needs the image
+# itself (Dockerfile, new binaries) still needs that.
+#
 # Safety: refuses to run while any session is 'working' (state from ~/.claude/web-sessions.json).
 # Console (tmux) sessions are re-created from the same transcript on restore; chat sessions resume
 # in place. The browser tab dies with the restart — just refresh the page afterwards.
@@ -23,22 +29,25 @@ mode="${1:-html}"
 force="${2:-}"
 REPO="$(cd "$(dirname "$0")/.." && pwd -P)"
 
-# ---- find this box's own container ----
-# The host rewrites bind sources inside our mount namespace (/home/x/... shows as /x/...), so a
-# literal comparison never matches. Compare instead the TAIL of the /home/node bind source: ours
-# from /proc/self/mountinfo, the candidates' from docker inspect — the one with the same tail
-# (the last two path segments) is this box.
-ours="$(grep ' /home/node ' /proc/self/mountinfo | head -n1 | awk '{n=split($4,p,"/"); print p[n-2]"/"p[n-1]"/"p[n]}')"
-[ -n "$ours" ] || { echo "✗ cannot read our own /home/node mount from /proc/self/mountinfo"; exit 1; }
-SELF=""
-for c in $(docker ps --format '{{.Names}}' | grep -E '^claude-box-.*-web$'); do
-  src="$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/home/node"}}{{.Source}}{{end}}{{end}}' "$c")"
-  case "$src" in
-    */"$ours") SELF="$c"; break ;;
-  esac
-done
-[ -n "$SELF" ] || { echo "✗ could not find the container whose /home/node mount ends with $ours"; exit 1; }
-echo "container: $SELF"
+if [ "${UPDATE_IN_PLACE:-}" != 1 ]; then
+  echo "✗ update-in-place is off for this box. To allow it, set UPDATE_IN_PLACE=1 in the box's env file"
+  echo "  and start it with Docker access (./claude-box --docker). Otherwise update from the host:"
+  echo "  ./claude-box --restart"
+  exit 1
+fi
+command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1 \
+  || { echo "✗ no Docker access from this box: start it with ./claude-box --docker"; exit 1; }
+
+# ---- this box's own container: by its id, never by a name or a path ----
+# Docker bind-mounts /etc/hostname, /etc/hosts and /etc/resolv.conf from .../containers/<id>/, so
+# the id of the container we run in is in /proc/self/mountinfo (Linux and Docker Desktop alike).
+# Matching a name or the tail of a mount path could pick another box on the same host (another
+# user's checkout with the same folder names) and restart its server.
+SELF="$(grep -o 'containers/[0-9a-f]\{64\}' "${CB_MOUNTINFO:-/proc/self/mountinfo}" 2>/dev/null | head -n1 | cut -d/ -f2)"   # CB_MOUNTINFO: tests
+[ -n "$SELF" ] || { echo "✗ cannot find this container's id in /proc/self/mountinfo"; exit 1; }
+role="$(docker inspect -f '{{index .Config.Labels "claude-box.role"}}' "$SELF" 2>/dev/null || true)"
+[ "$role" = web ] || { echo "✗ container ${SELF:0:12} is not a claude-box web container"; exit 1; }
+echo "container: $(docker inspect -f '{{.Name}}' "$SELF" | sed 's|^/||') (${SELF:0:12})"
 
 # ---- fresh code from main ----
 if git -C "$REPO" fetch origin main 2>/dev/null; then
@@ -82,7 +91,7 @@ install_launcher() {
 # ---- page only: the launcher is re-read on every request, a refresh picks it up ----
 if [ "$mode" = "html" ]; then
   install_launcher
-  echo "✓ done. Refresh the page (F5) — the panel now has the 'Current task' section."
+  echo "✓ done. Refresh the page (F5) to load it."
   exit 0
 fi
 

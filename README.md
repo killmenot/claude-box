@@ -57,6 +57,14 @@ published ports are at `host.docker.internal:<port>` from the box, and bind moun
 On macOS with Colima, set `docker: {ip: 127.0.0.1}` in `~/.colima/default/colima.yaml`
 (then `colima restart`) so `-p 6379:6379` publishes on the Mac's 127.0.0.1 only, not on every network.
 
+**Updating a running box from inside it** (optional): with Docker access and `UPDATE_IN_PLACE=1` in the
+env file, `bash /workspace/claude-box/scripts/update-in-place.sh html` copies the launcher page from
+that checkout into the running box (a page refresh shows it), and `... full` also copies the server
+modules and restarts the server (the sessions are restored). It finds its own container by the id in
+`/proc/self/mountinfo`, never by a name, refuses while a session is working (`--force` overrides) and
+is off without the setting. The copy lives only in the container: `./claude-box --restart` on the host
+replaces it, and a change to the image itself (Dockerfile, new binaries) still needs that.
+
 **VS Code** (`./claude-box --vscode`): that start builds the image with code-server (about 560 MB
 more) and every session gets a **VS Code** tab next to Chat / Console / Terminal / Files: VS Code opened
 on the session's folder (for a task, all its repo worktrees). Switching sessions switches the editor;
