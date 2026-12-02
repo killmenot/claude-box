@@ -105,3 +105,28 @@ test('actions: a research session (no PRs) offers to turn the findings into a ta
   assert.ok(a.some((x) => x.label === 'Turn into a task + PR'));
   assert.ok(a.some((x) => x.label === 'Continue'));
 });
+
+test('the last resume table: asked as "resume" or in Russian, the answer after it is the table', () => {
+  const ask = (text) => [
+    { type: 'user', message: { content: 'start' } },
+    { type: 'user', message: { content: text } },
+    { type: 'assistant', message: { content: [{ type: 'text', text: '| A | B | C |\n|---|---|---|\n| ok | x | y |' }] } },
+  ].map((o) => JSON.stringify(o)).join('\n') + '\n';
+  for (const text of ['resume', '/resume', 'резюме', 'Резюме по PR']) {
+    const f = path.join(tmp, 'res-' + Buffer.from(text).toString('hex') + '.jsonl');
+    fs.writeFileSync(f, ask(text));
+    assert.match(brief.resumeFromTranscript(f), /\| ok \| x \| y \|/, JSON.stringify(text));
+  }
+  const f = path.join(tmp, 'res-other.jsonl');
+  fs.writeFileSync(f, ask('resumes are nice'));
+  assert.strictEqual(brief.resumeFromTranscript(f), '', 'another word is not a resume request');
+});
+
+test('labels, prompts and the fallback line are English whatever language the session speaks', () => {
+  const m = { prs: [{ key: 'acme/api#1', number: 1, state: 'open', review: 'changes', comments: 2, ci: 'fail' }],
+    git: { unpushed: 2 }, kind: 'pr', questions: [] };
+  const all = JSON.stringify(brief.actionsFor(m)) + JSON.stringify(brief.templateNarrative(m));
+  assert.doesNotMatch(all, /[Ѐ-ӿ]/);
+  assert.match(all, /Fix review comments/);
+  assert.match(brief.templateNarrative(m).where, /acme\/api#1: changes requested, CI failing · 2 unpushed commits/);
+});

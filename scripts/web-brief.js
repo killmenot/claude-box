@@ -1,5 +1,5 @@
 'use strict';
-// Session brief (саммари): one card per session for the right-hand panel — the task, a short
+// Session brief (a summary): one card per session for the right-hand panel — the task, a short
 // description, "where we are", PR statuses with review comments, outside signals (Slack/Jira
 // threads and mentions), the session's own questions to the owner, and suggested next actions
 // that go to the session as one click.
@@ -95,26 +95,22 @@ function questionsFromTail(tail, max) {
 
 // ---------- suggested actions ----------
 // Derived from the collected facts, in the order of what usually blocks first. Each action's text
-// is a ready prompt: the click sends it to the session as the owner's message. Labels follow the
-// session's language (the owner reads the panel; the prompt goes to the session).
-const L = {
-  en: { changes: 'Fix review comments', ci: 'Fix CI', push: 'Push', merge: 'Merge', research: 'Turn into a task + PR',
-    cont: 'Continue', resume: 'Resume', yes: 'Yes', no: 'No', call: 'On your call', idle: 'The session is idle; nothing pending was collected.' },
-  ru: { changes: 'Правки по ревью', ci: 'Починить CI', push: 'Запушить', merge: 'Merge', research: 'Оформить в задачу + PR',
-    cont: 'Продолжай', resume: 'Резюме', yes: 'Да', no: 'Нет', call: 'На твоё усмотрение', idle: 'Сессия без активной работы — новых данных нет.' },
-};
+// is a ready prompt: the click sends it to the session as the owner's message. The labels and
+// prompts are English (like all UI text in the code); the model's lines follow the owner's language.
+const L = { changes: 'Fix review comments', ci: 'Fix CI', push: 'Push', merge: 'Merge', research: 'Turn into a task + PR',
+  cont: 'Continue', resume: 'Resume', yes: 'Yes', no: 'No', call: 'On your call', idle: 'The session is idle; nothing pending was collected.' };
 function actionsFor(m) {
-  const t = L[m.lang === 'ru' ? 'ru' : 'en'];
+  const t = L;
   const a = [];
   const open = m.prs.filter((p) => p.state === 'open' || p.state === 'draft');
   const changes = open.find((p) => p.review === 'changes' || (p.comments > 0 && p.review !== 'approved'));
   const approved = open.find((p) => p.review === 'approved');
   const ciFail = open.find((p) => p.ci === 'fail');
-  if (changes) a.push({ label: t.changes, text: m.lang === 'ru' ? `Исправь замечания из ревью в ${changes.key} и запушь в ту же ветку.` : `Fix the review comments in ${changes.key} and push to the same branch.` });
-  if (ciFail) a.push({ label: t.ci, text: m.lang === 'ru' ? `Почини падающие проверки CI в ${ciFail.key}.` : `Fix the failing CI checks in ${ciFail.key}.` });
-  if (m.git && m.git.unpushed > 0) a.push({ label: `${t.push} ${m.git.unpushed}`, text: m.lang === 'ru' ? 'Запушь локальные коммиты в удалённую ветку.' : 'Push the local commits to the remote branch.' });
-  if (approved) a.push({ label: `${t.merge} #${approved.number}`, text: m.lang === 'ru' ? `Смержи ${approved.key}.` : `Merge ${approved.key}.` });
-  if (m.kind === 'research') a.push({ label: t.research, text: m.lang === 'ru' ? 'Оформи находки этого исследования в задачу и черновик PR.' : 'Turn the findings of this research into a task and a draft PR.' });
+  if (changes) a.push({ label: t.changes, text: `Fix the review comments in ${changes.key} and push to the same branch.` });
+  if (ciFail) a.push({ label: t.ci, text: `Fix the failing CI checks in ${ciFail.key}.` });
+  if (m.git && m.git.unpushed > 0) a.push({ label: `${t.push} ${m.git.unpushed}`, text: 'Push the local commits to the remote branch.' });
+  if (approved) a.push({ label: `${t.merge} #${approved.number}`, text: `Merge ${approved.key}.` });
+  if (m.kind === 'research') a.push({ label: t.research, text: 'Turn the findings of this research into a task and a draft PR.' });
   a.push({ label: t.cont, text: 'Continue.' });
   a.push({ label: t.resume, text: 'Resume.' });
   return a.slice(0, MAX_ACTIONS);
@@ -135,7 +131,7 @@ function briefPrompt(task, facts, tailText) {
     '- where: 1-3 short sentences: where things stand now. NEVER start it with "Where we are" —',
     '  that label is added by the UI.',
     '- table: a markdown table of the session\'s work, the owner\'s fixed shape, 3 columns',
-    '  "| Статус | Направление | Что требуется / следующий шаг |". Status icons: ✅ done,',
+    '  "| Status | Area | Needed / next step |" (headers in the owner\'s language too). Status icons: ✅ done,',
     '  🔄 in progress, ⚠️ needs the owner or blocked, ❌ failed or dropped, ➡️ planned next',
     '  (at most 2-3 ➡️ rows, the table ENDS with them). Include what was done, what is not done,',
     '  unresolved review comments, and questions waiting on the owner. Up to ~10 rows, short cells.',
@@ -185,21 +181,20 @@ async function modelNarrative(task, facts, tailText) {
     table: clip(String(out.table || '').replace(/^```(?:markdown)?\s*/i, '').replace(/```\s*$/, ''), 6000) };
 }
 function templateNarrative(m) {
-  const ru = m.lang === 'ru';
   const bits = [];
   for (const p of m.prs.slice(0, 3)) {
-    const st = p.review === 'approved' ? (ru ? 'одобрен' : 'approved')
-      : p.review === 'changes' ? (ru ? 'изменения запрошены' : 'changes requested')
-      : p.comments > 0 ? (ru ? p.comments + ' комм. ревью' : p.comments + ' review comment' + (p.comments > 1 ? 's' : ''))
-      : p.state === 'merged' ? (ru ? 'смержен' : 'merged') : (ru ? 'ждёт ревью' : 'awaiting review');
-    bits.push(`${p.key}: ${st}${p.ci === 'fail' ? (ru ? ', CI падает' : ', CI failing') : p.ci === 'ok' ? (ru ? ', CI зелёный' : ', CI green') : ''}`);
+    const st = p.review === 'approved' ? 'approved'
+      : p.review === 'changes' ? 'changes requested'
+      : p.comments > 0 ? p.comments + ' review comment' + (p.comments > 1 ? 's' : '')
+      : p.state === 'merged' ? 'merged' : 'awaiting review';
+    bits.push(`${p.key}: ${st}${p.ci === 'fail' ? ', CI failing' : p.ci === 'ok' ? ', CI green' : ''}`);
     for (const c of (p.lastComments || []).slice(0, 1)) bits.push(`${p.key}: ${c.by ? c.by + ': ' : ''}${c.body}`);
   }
-  if (m.git && m.git.unpushed > 0) bits.push(ru ? `не запушено коммитов: ${m.git.unpushed}` : `${m.git.unpushed} unpushed commit${m.git.unpushed > 1 ? 's' : ''}`);
+  if (m.git && m.git.unpushed > 0) bits.push(`${m.git.unpushed} unpushed commit${m.git.unpushed > 1 ? 's' : ''}`);
   if (m.questions && m.questions.length) bits.push(m.questions[0].text);
   return {
     desc: '',
-    where: bits.length ? bits.join(' · ') : (ru ? L.ru.idle : L.en.idle),
+    where: bits.length ? bits.join(' · ') : L.idle,
   };
 }
 // the session title is often the whole first prompt: keep the first sentence, ~1 line
@@ -210,9 +205,13 @@ function shortTask(task) {
 }
 
 // the last /resume table the session itself rendered: a user prompt that is a resume request
-// («резюме»/«resume»/«сводка»/«итог»), then the assistant's table answer. Read only the tail of
+// (RESUME_ASK: "resume", or its Russian forms), then the assistant's table answer. Read only the tail of
 // the transcript (2 MB) — a resume run this old is still the best zero-cost summary there is.
 const RES_SCANS = new Map();       // file -> {size, md}
+// A resume request the owner may type, also in Russian (input to recognize, not UI text). No \b:
+// without the u flag JS counts only [A-Za-z0-9_] as word characters, so \b never fired after a
+// Cyrillic word and only "resume" was ever recognized.
+const RESUME_ASK = /^\/?(?:resume|\u0440\u0435\u0437\u044e\u043c\u0435|\u0441\u0432\u043e\u0434\u043a\u0430|\u0438\u0442\u043e\u0433)(?=\s|$)/i;
 function resumeFromTranscript(file) {
   let st; try { st = fs.statSync(file); } catch (_) { return ''; }
   const cached = RES_SCANS.get(file);
@@ -232,7 +231,7 @@ function resumeFromTranscript(file) {
       ? c.filter((b) => b && b.type === 'text').map((b) => b.text || '').join('\n') : '';
     if (o.type === 'user') {
       if (sawReq && txt.trim()) break;                       // the next real user turn ends the table
-      if (/^\/?(резюме|resume|сводка|итог)\b/i.test(txt.trim())) sawReq = true;
+      if (RESUME_ASK.test(txt.trim())) sawReq = true;
     } else if (o.type === 'assistant' && sawReq && txt.trim()) {
       md = txt.trim();                                       // keep the last table entry
     }
@@ -283,15 +282,14 @@ async function rebuild(token, r) {
   const kind = prs.length ? 'pr' : 'research';
   const task = shortTask((r && (r.title || r.name)) || (cwd ? path.basename(cwd) : token));
   const userText = tail && tail.text ? (tail.text.match(/USER: ([^\n]+)/g) || []).join(' ') : '';
-  const lang = /[Ѐ-ӿ]/.test(userText + ' ' + task) ? 'ru' : 'en';
   const facts = JSON.stringify({ prs: prs.map((p) => ({ key: p.key, state: p.state, review: p.review,
       comments: p.comments, ci: p.ci, lastComments: p.lastComments })),
     git, questions: questions.map((q) => q.text) });
-  const m = manifest(token, r, { prs, signals, questions, git, kind, task, lang });
+  const m = manifest(token, r, { prs, signals, questions, git, kind, task });
   m.desc = userText ? clip((userText.match(/USER: ([^\n]+)/) || [])[1] || '', 200) : '';
   // resumeMd sources, best first: the model's fresh table, then the last /resume table the
   // session itself produced (found in the transcript — sessions where the owner already ran
-  // «резюме» get the rich table with zero model cost)
+  // resume get the rich table with zero model cost)
   m.resumeMd = '';
   try { const n = await modelNarrative(task, facts, tail && tail.text);
     m.desc = n.desc || m.desc; m.where = n.where; m.resumeMd = n.table; }
@@ -352,6 +350,6 @@ async function act(o) {
   throw new Error('unknown op');
 }
 
-module.exports = { init, get, act, refresh, questionsFromTail, actionsFor, templateNarrative,
+module.exports = { init, get, act, refresh, questionsFromTail, actionsFor, templateNarrative, resumeFromTranscript,
   _pending: () => Promise.all([...BUSY.values()]),
   _state: () => ({ cache: CACHE, busy: BUSY }) };
