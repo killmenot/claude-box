@@ -5790,10 +5790,11 @@ function bAgeTag(b){
   return ago(s)+((b.model===null)?' · template':'')+(b.building?' · …':'');
 }
 function briefHtml(b){
+  var bclip=function(s,n){ s=String(s==null?'':s); return s.length>n?s.slice(0,n)+'…':s; };
   var prs=b.prs||[], sig=b.signals||{}, qs=b.questions||[], acts=b.actions||[];
   var raw=(b.task||'').replace(/^task:\s*/i,'');
   var cut=raw.split(/(?:[.!?]\s|\n)/,1)[0].trim();
-  var task=clip(cut.length>8?cut:raw, 110);
+  var task=bclip(cut.length>8?cut:raw, 110);
   var desc=(b.desc&&b.desc.slice(0,60)!==task.slice(0,60))?b.desc:'';
   var where=(b.where||'').replace(/^where we are:\s*/i,'');
   var h='<div class="rpbrf">';
