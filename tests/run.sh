@@ -31,7 +31,7 @@ if [ "${1:-}" = --linux ]; then
   echo "Linux run in image $image"
   # Only the code goes in, read-only: never .env, certs/ or home/ (secrets, the live box's state).
   mounts=()
-  for p in claude-box docker-compose.yml docker-compose.no-proxy.yml docker-compose.ports.yml \
+  for p in claude-box Dockerfile docker-compose.yml docker-compose.no-proxy.yml docker-compose.ports.yml \
            scripts tests html claude-defaults; do
     [ -e "$p" ] && mounts+=(-v "$PWD/$p:/src/$p:ro")
   done

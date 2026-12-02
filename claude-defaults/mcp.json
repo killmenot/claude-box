@@ -29,8 +29,8 @@
     },
     "kubernetes": {
       "type": "stdio",
-      "command": "npx",
-      "args": ["-y", "mcp-server-kubernetes"],
+      "command": "mcp-server-kubernetes",
+      "args": [],
       "env": {
         "ALLOW_ONLY_NON_DESTRUCTIVE_TOOLS": "true"
       }
@@ -54,8 +54,8 @@
     },
     "playwright": {
       "type": "stdio",
-      "command": "npx",
-      "args": ["-y", "@playwright/mcp@latest"],
+      "command": "playwright-mcp",
+      "args": [],
       "env": {}
     }
   }

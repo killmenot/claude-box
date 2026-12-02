@@ -196,3 +196,36 @@ test('MCP urls: ${VAR} / ${VAR:-default} filled from the env (Claude Code takes 
   delete process.env.CB_T_URL;
 });
 
+
+test('the image\'s MCP servers: stdio ones run from the image, not npx; --browser still points playwright at the box', () => {
+  const repo = path.join(__dirname, '..');
+  const real = fs.readFileSync(path.join(repo, 'claude-defaults/mcp.json'), 'utf8');
+  const stdio = Object.entries(JSON.parse(real).mcpServers).filter(([, v]) => v.command);
+  // every session starts its own copy of each stdio server: npx would add an `npm exec` per session
+  for (const [name, v] of stdio) {
+    assert.ok(!/^(npx|npm|pnpm|yarn|bunx)$/.test(v.command), name + ' runs through ' + v.command);
+  }
+  const dockerfile = path.join(repo, 'Dockerfile');
+  if (fs.existsSync(dockerfile)) {
+    const df = fs.readFileSync(dockerfile, 'utf8');
+    for (const [name, v] of stdio) {
+      if (v.command !== 'node') assert.ok(df.includes('/usr/local/bin/' + v.command), name + ': ' + v.command + ' is not installed by the Dockerfile');
+    }
+  }
+
+  const mcpFile = path.join(def, 'mcp.json');
+  const before = fs.readFileSync(mcpFile, 'utf8');
+  fs.writeFileSync(mcpFile, real);
+  process.env.WEB_BROWSER = '1';
+  try {
+    seedDefaults();
+    const p = read('.claude.json').mcpServers.playwright;
+    assert.strictEqual(p.command, 'sh');
+    assert.strictEqual(p.args[0], '-c');
+    assert.match(p.args[1], /^exec "\$0" "\$@" --cdp-endpoint "http:\/\/127\.0\.0\.1:\d+\/s\/[^/]*\/\$\{CB_SESSION:-console\}"$/);
+    assert.deepStrictEqual(p.args.slice(2), ['playwright-mcp']);
+  } finally {
+    delete process.env.WEB_BROWSER;
+    fs.writeFileSync(mcpFile, before);
+  }
+});
