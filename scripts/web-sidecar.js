@@ -98,16 +98,21 @@ catch (e) { console.error('tasks disabled:', e.message); }
 let wire = null;      // records what the background agents send to the model and get back (web-wire.js)
 try { wire = require(process.env.WEB_WIRE_MODULE || './web-wire.js'); } catch (e) { console.error('wire log disabled:', e.message); }
 let panel = null;     // the right-hand "Today" panel (GitHub + an MCP snapshot collected by a cheap agent)
-try { panel = require(process.env.WEB_PANEL_MODULE || './web-panel.js'); if (chat && chat.getSdk) panel.init({ getSdk: chat.getSdk, wire }); }
+try { panel = require(process.env.WEB_PANEL_MODULE || './web-panel.js'); if (chat && chat.getSdk) panel.init({ getSdk: chat.getSdk, wire, bgModel }); }
 catch (e) { console.error('panel disabled:', e.message); }
 let inbox = null;     // the Inbox coordinator: one card per session that needs a look (web-inbox.js)
 try {
   inbox = require(process.env.WEB_INBOX_MODULE || './web-inbox.js');
   if (chat && chat.getSdk) {
     inbox.init({ getSdk: chat.getSdk, wire, listSessions: () => chat.decorate(registry.list()), pendingPerms: chat.pendingPerms,
-      answerPerm: chat.answerPerm, sendTo: chat.sendTo, transcriptPath: chat.transcriptPath });
+      answerPerm: chat.answerPerm, sendTo: chat.sendTo, transcriptPath: chat.transcriptPath, bgModel });
   }
 } catch (e) { console.error('inbox disabled:', e.message); }
+let brief = null;     // the session brief for the right panel: task, PRs, signals, actions (web-brief.js)
+try {
+  brief = require(process.env.WEB_BRIEF_MODULE || './web-brief.js');
+  if (chat && chat.getSdk) brief.init({ chat, registry, context, inbox, bgModel });
+} catch (e) { console.error('brief disabled:', e.message); }
 // small JSON request bodies only
 function readJson(req, limit, cb) {
   let body = '', big = false;
@@ -171,6 +176,17 @@ let auth = webGuard.makeAuth({ user: USER, password: PW, store: authStore, cooki
 let TTYD_AUTH = '';
 let models = null;              // model providers (web-models.js)
 try { models = require(process.env.WEB_MODELS_MODULE || './web-models.js'); } catch (e) { console.error('models disabled:', e.message); }
+// the model + env for background runs (Today agent, Inbox triage, session brief): the box's
+// DEFAULT model from /models (e.g. the owner's glm/GLM-5.3-Flash), not the Claude account —
+// which can be blocked by a verification portal while the provider models keep working.
+const bgModel = () => {
+  if (!models || !models.resolve) return null;
+  const sel = models.resolve(process.env.WEB_BG_MODEL || '');
+  if (!sel) return null;
+  const base = Object.assign({}, process.env, { CLAUDE_WEB_CHAT: '1' });
+  delete base.WEB_TERMINAL_PASSWORD; delete base.NGROK_AUTHTOKEN;
+  return { model: sel.model, env: models.envFor(sel, base) };
+};
 let claudeLogin = null;         // the in-flight 'claude auth login' process (onboarding model step)
 let jiraLogin = null;           // the in-flight 'claude mcp login atlassian' process (onboarding Jira step)
 function ttydHeaders(h) {
@@ -248,6 +264,28 @@ const handler = (req, res) => {
       if (!/^\/workspace(\/|$)/.test(cwd)) cwd = '';
       try { items = context.forSession(file, cwd); } catch (e) { console.error('context:', e.message); }
       json(res, 200, { items });
+      return;
+    }
+    if (path === '/brief' || path === '/brief/act' || path === '/brief/refresh') {   // the session brief (web-brief.js)
+      if (!brief) { json(res, 503, { enabled: false, error: 'brief module not loaded' }); return; }
+      if (path === '/brief') {
+        const q = new URL(req.url, 'http://x').searchParams;
+        const id = q.get('id') || '';
+        const r = id ? registry.get(id) : null;
+        const cwd = q.get('cwd') || '';
+        json(res, 200, brief.get(id, { refresh: q.get('refresh') === '1', row: r || null, cwd: (r && r.cwd) || cwd }));
+        return;
+      }
+      if (req.method !== 'POST') { json(res, 405, { ok: false }); return; }
+      if (path === '/brief/refresh') {
+        readJson(req, 4096, (o) => { Promise.resolve().then(() => brief.refresh(o || {}))
+          .then((r) => json(res, 200, Object.assign({ ok: true }, r)), (e) => json(res, 400, { ok: false, error: String(e.message || e) })); });
+        return;
+      }
+      readJson(req, 64 << 10, (o) => {
+        Promise.resolve().then(() => brief.act(o || {}))
+          .then((r) => json(res, 200, Object.assign({ ok: true }, r)), (e) => json(res, 400, { ok: false, error: String(e.message || e) }));
+      });
       return;
     }
     if (path === '/browser/actions') {                                // "Start task in claude-box" clicks in Slack (long poll)

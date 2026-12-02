@@ -15,6 +15,7 @@ const { execFile } = require('child_process');
 const HOME = process.env.HOME || '/home/node';
 const PANEL_FILE = process.env.WEB_PANEL_FILE || path.join(HOME, '.claude', 'web-panel.json');
 const PR_TTL = 3 * 60000, BRANCH_TTL = 5 * 60000, MAX_ITEMS = 30;
+const clipText = (s, n) => { s = String(s == null ? '' : s).replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n) + '…' : s; };
 
 // ---------- links ----------
 const RE = {
@@ -133,7 +134,13 @@ function ciOf(rollup) {
 function prFacts(o) {
   const state = o.state === 'MERGED' ? 'merged' : o.state === 'CLOSED' ? 'closed' : o.isDraft ? 'draft' : 'open';
   const review = { APPROVED: 'approved', CHANGES_REQUESTED: 'changes', REVIEW_REQUIRED: 'review' }[o.reviewDecision] || '';
+  // the last review/comment bodies: what the reviewer actually asked, for the brief card
+  const notes = [].concat(o.reviews || [], o.comments || [])
+    .filter((x) => x && (x.body || x.state !== 'COMMENTED') && String(x.body || '').trim() && x.state !== 'APPROVED' && x.state !== 'CHANGES_REQUESTED')
+    .map((x) => ({ by: (x.user && x.user.login) || (x.author && x.author.login) || '', body: clipText(String(x.body || ''), 160) }))
+    .slice(-2);
   return { title: String(o.title || '').slice(0, 200), author: (o.author && o.author.login) || '', state, ci: ciOf(o.statusCheckRollup), review, comments: (o.comments || []).length + (o.reviews || []).filter((r) => r && r.body).length,
+    lastComments: notes,
     labels: (o.labels || []).map((l) => l && l.name).filter(Boolean).slice(0, 3) };
 }
 function prInfo(url) {
