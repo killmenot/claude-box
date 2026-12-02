@@ -5573,7 +5573,10 @@ fetch('chat/info').then(function(r){ return r.ok?r.json():{}; }).catch(function(
 
 // ======================= "Today" panel (right): needs me, calendar, GitHub, Jira, Slack =======================
 // GET panel -> {github:{review,team,mine}, agent:{calendar,jira,slack,needs,at,…}, agentRunning, …} (scripts/web-panel.js)
-var RP={data:null, timer:null, open:{}, seen:{}};
+var RP={data:null, timer:null, open:{}, seen:{}, secs:null};
+// which Today sections show; calendar and the current task are always on. The user said the rest
+// (GitHub/Jira/Slack/Mail/Needs me) is noise for now — one click in the footer brings any back.
+try{ RP.secs=JSON.parse(ls('cb.rpsecs')||'null')||{gh:0,jira:0,slack:0,gmail:0,needs:0}; }catch(e){ RP.secs={gh:0,jira:0,slack:0,gmail:0,needs:0}; }
 try{ RP.open=JSON.parse(ls('cb.rpopen')||'{}')||{}; }catch(e){}
 try{ RP.seen=JSON.parse(ls('cb.rpseen')||'{}')||{}; }catch(e){}
 function rpOn(){ return $('app').classList.contains('rp'); }
@@ -5696,8 +5699,10 @@ function rpRender(){
     var sev=/fail|broken|block|urgent|overdue|changes requested|red\b|✗/i.test((n.title||'')+' '+(n.why||''))?' bad':(n.source==='calendar'?' warn':'');
     return {cls:'need'+sev, pre:'<span class="src">'+esc(n.source)+'</span>', title:n.title, sub:esc(n.why||''), url:n.url, jira:jk, jtitle:n.title,
       hk:same?same.hk:'need:'+(n.url||n.title), hs:same?same.hs:''}; })));
-  // a block shows only when its connector is there (a.sources from the last agent run; old snapshots: all)
-  var on=function(k){ return !a.sources || a.sources[k]!==false; };
+  // a block shows when its connector is there AND the user has not switched the section off
+  // (calendar and the current task are always on — that is what the panel is for)
+  var secOn=function(k){ return !!RP.secs[k]; };
+  var on=function(k){ return secOn(k) && (!a.sources || a.sources[k]!==false); };
   var pAct=PANES[ACTIVE], actKey=pAct&&(pAct.token||('cwd:'+pAct.cwd||''));
   if(actKey) briefMaybeLoad();
   // only the ACTIVE session's brief: a stale one from the previous session is worse than none.
@@ -5708,14 +5713,15 @@ function rpRender(){
     else h+=rpSec('brief','Current task','…','<div class="rpbrf"><div class="bd mutc">collecting…</div></div>', 0);
   }
   if(on('calendar')) h+=rpTimeline(cal, now);
-  if(needs.length) h+='<div class="rpneeds" title="Needs me">'+needs.join('')+'</div>';
+  // the "Needs me" block: collapsible like the other sections, and hideable from the footer
+  if(needs.length && secOn('needs')) h+=rpSec('needs','Needs me', needs.length, '<div class="rpneeds">'+needs.join('')+'</div>', 1, 0);
   var gb='';
   if(d.githubError) gb+='<div class="rpempty" style="color:var(--err)">'+esc(d.githubError)+'</div>';
   gb+='<div class="rpsub">My PRs</div>'+(mineH.length?mineH.join(''):'<div class="rpempty">no open PRs</div>');
   gb+='<div class="rpsub">Waiting for my review</div>'+(rvH.length?rvH.join(''):'<div class="rpempty">no personal review requests</div>');
   if(teamH.length) gb+='<details class="rpsub2"'+(RP.open.team?' open':'')+' data-sec="team" title="Requested from a team I am in, only in repos with my open PR or 2+ PRs I opened or reviewed in the last 90 days"><summary>+ '+teamH.length+' via teams, in my repos</summary>'+teamH.join('')+'</details>';
   var hotGh=rvH.length+mine.filter(function(p){ return (p.ci==='FAILURE'||p.decision==='CHANGES_REQUESTED') && !(HID['pr:'+p.url] && HID['pr:'+p.url].sig===sigPr(p)); }).length;
-  if(d.github) h+=rpSec('gh','Pull requests', mineH.length+' · '+rvH.length+(newMine?' · '+newMine+' new':''), gb, hotGh);   // only when gh is logged in
+  if(d.github && secOn('gh')) h+=rpSec('gh','Pull requests', mineH.length+' · '+rvH.length+(newMine?' · '+newMine+' new':''), gb, hotGh);   // only when gh is logged in
   if(on('jira')) h+=rpSec('jira','Jira', jiraH.length, jiraH.join(''), 0, 0, 'MCP');
   if(on('slack')) h+=rpSec('slack','Slack', slackH.length, slackH.join(''), 0, 0, 'MCP');
   if(on('gmail') && (a.gmail || a.sources)) h+=rpSec('gmail','Mail', gmailH.length, gmailH.join(''), 0, 0, 'MCP');
@@ -5728,6 +5734,11 @@ function rpRender(){
   f.push('<select id="rpevery" title="How often calendar, Jira, Slack and Gmail are collected (GitHub: every minute)">'+
     EV.map(function(x){ return '<option value="'+x[0]+'"'+(x[0]===ev?' selected':'')+'>'+(x[0]?'every '+x[1]:x[1])+'</option>'; }).join('')+'</select>');
   if(nHidden) f.push('<button class="linkbtn" type="button" id="rpshowhid">'+(RP.showHidden?'hide the '+nHidden+' hidden':nHidden+' hidden · show')+'</button>');
+  // section switches: everything except calendar and the current task is optional
+  [['gh','GitHub'],['jira','Jira'],['slack','Slack'],['gmail','Mail'],['needs','Needs me']].forEach(function(s){
+    if(!a.sources || a.sources[s[0]]!==false || s[0]==='needs')
+      f.push('<button class="linkbtn" type="button" data-sectgl="'+s[0]+'" title="Show/hide this section">'+s[1]+': '+(RP.secs[s[0]]?'on':'off')+'</button>');
+  });
   if(d.agentError) f.push('<span class="err">'+esc(d.agentError)+'</span>');
   f=f[0]+f.slice(1).join(' · '); if(f!==RP.foot){ RP.foot=f; $('rpfoot').innerHTML=f; }
 }
@@ -5895,6 +5906,9 @@ function rpHide(it, unhide){
 }
 $('rpfoot').addEventListener('click', function(e){
   if(e.target.id==='rpshowhid'){ RP.showHidden=!RP.showHidden; rpRender(); return; }
+  var tg=e.target.closest && e.target.closest('[data-sectgl]');
+  if(tg){ var k=tg.getAttribute('data-sectgl'); RP.secs[k]=RP.secs[k]?0:1;
+    ls('cb.rpsecs', JSON.stringify(RP.secs)); rpRender(); return; }
   if(e.target.closest('#rpagent')) openPanelAgent();
 });
 // ---- the Today agent: a line at the bottom of the panel; click -> its runs and what each one did

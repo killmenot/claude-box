@@ -95,20 +95,28 @@ function questionsFromTail(tail, max) {
 
 // ---------- suggested actions ----------
 // Derived from the collected facts, in the order of what usually blocks first. Each action's text
-// is a ready prompt: the click sends it to the session as the owner's message.
+// is a ready prompt: the click sends it to the session as the owner's message. Labels follow the
+// session's language (the owner reads the panel; the prompt goes to the session).
+const L = {
+  en: { changes: 'Fix review comments', ci: 'Fix CI', push: 'Push', merge: 'Merge', research: 'Turn into a task + PR',
+    cont: 'Continue', resume: 'Resume', yes: 'Yes', no: 'No', call: 'On your call', idle: 'The session is idle; nothing pending was collected.' },
+  ru: { changes: 'Правки по ревью', ci: 'Починить CI', push: 'Запушить', merge: 'Merge', research: 'Оформить в задачу + PR',
+    cont: 'Продолжай', resume: 'Резюме', yes: 'Да', no: 'Нет', call: 'На твоё усмотрение', idle: 'Сессия без активной работы — новых данных нет.' },
+};
 function actionsFor(m) {
+  const t = L[m.lang === 'ru' ? 'ru' : 'en'];
   const a = [];
   const open = m.prs.filter((p) => p.state === 'open' || p.state === 'draft');
   const changes = open.find((p) => p.review === 'changes' || (p.comments > 0 && p.review !== 'approved'));
   const approved = open.find((p) => p.review === 'approved');
   const ciFail = open.find((p) => p.ci === 'fail');
-  if (changes) a.push({ label: 'Fix review comments', text: `Fix the review comments in ${changes.key} and push to the same branch.` });
-  if (ciFail) a.push({ label: 'Fix CI', text: `Fix the failing CI checks in ${ciFail.key}.` });
-  if (m.git && m.git.unpushed > 0) a.push({ label: `Push ${m.git.unpushed}`, text: 'Push the local commits to the remote branch.' });
-  if (approved) a.push({ label: `Merge #${approved.number}`, text: `Merge ${approved.key}.` });
-  if (m.kind === 'research') a.push({ label: 'Turn into a task + PR', text: 'Turn the findings of this research into a task and a draft PR.' });
-  a.push({ label: 'Continue', text: 'Continue.' });
-  a.push({ label: 'Resume', text: 'Resume.' });
+  if (changes) a.push({ label: t.changes, text: m.lang === 'ru' ? `Исправь замечания из ревью в ${changes.key} и запушь в ту же ветку.` : `Fix the review comments in ${changes.key} and push to the same branch.` });
+  if (ciFail) a.push({ label: t.ci, text: m.lang === 'ru' ? `Почини падающие проверки CI в ${ciFail.key}.` : `Fix the failing CI checks in ${ciFail.key}.` });
+  if (m.git && m.git.unpushed > 0) a.push({ label: `${t.push} ${m.git.unpushed}`, text: m.lang === 'ru' ? 'Запушь локальные коммиты в удалённую ветку.' : 'Push the local commits to the remote branch.' });
+  if (approved) a.push({ label: `${t.merge} #${approved.number}`, text: m.lang === 'ru' ? `Смержи ${approved.key}.` : `Merge ${approved.key}.` });
+  if (m.kind === 'research') a.push({ label: t.research, text: m.lang === 'ru' ? 'Оформи находки этого исследования в задачу и черновик PR.' : 'Turn the findings of this research into a task and a draft PR.' });
+  a.push({ label: t.cont, text: 'Continue.' });
+  a.push({ label: t.resume, text: 'Resume.' });
   return a.slice(0, MAX_ACTIONS);
 }
 
@@ -140,11 +148,16 @@ async function modelNarrative(task, facts, tailText) {
   if (MODEL_OFF || !deps.chat || !deps.chat.getSdk) throw new Error('model off');
   const sdk = await deps.chat.getSdk();
   if (!sdk) throw new Error('Agent SDK not loaded');
+  // the box's default chat model (the owner picked it in /models — e.g. glm/GLM-5.3-Flash);
+  // the plain SDK default (the Claude account) is the fallback when no provider is connected.
+  const sel = deps.models && deps.models.resolve ? deps.models.resolve(MODEL) : null;
   const env = Object.assign({}, process.env, { CLAUDE_WEB_CHAT: '1' });
   delete env.WEB_TERMINAL_PASSWORD; delete env.NGROK_AUTHTOKEN;
+  const runEnv = sel && deps.models.envFor ? deps.models.envFor(sel, env) : env;
   const deny = { behavior: 'deny', message: 'No tools in this run.' };
   const q = sdk.query({ prompt: briefPrompt(task, facts, tailText), options: {
-    cwd: HOME, model: MODEL, persistSession: false, maxTurns: 3, permissionMode: 'default', env,
+    cwd: HOME, model: sel ? sel.model : (MODEL || 'claude-haiku-5-5'), persistSession: false, maxTurns: 3,
+    permissionMode: 'default', env: runEnv,
     settingSources: [], mcpServers: {}, strictMcpConfig: true,
     disallowedTools: ['Bash', 'Read', 'Grep', 'Glob', 'Write', 'Edit', 'NotebookEdit', 'Agent', 'Task', 'WebFetch', 'WebSearch'],
     canUseTool: async () => deny,
@@ -162,18 +175,21 @@ async function modelNarrative(task, facts, tailText) {
   return { desc: clip(out.desc, 400), where: clip(out.where, 500) };
 }
 function templateNarrative(m) {
+  const ru = m.lang === 'ru';
   const bits = [];
   for (const p of m.prs.slice(0, 3)) {
-    const st = p.review === 'approved' ? 'approved' : p.review === 'changes' ? 'changes requested'
-      : p.comments > 0 ? p.comments + ' review comment' + (p.comments > 1 ? 's' : '') : p.state === 'merged' ? 'merged' : 'awaiting review';
-    bits.push(`${p.key}: ${st}${p.ci === 'fail' ? ', CI failing' : p.ci === 'ok' ? ', CI green' : ''}`);
-    for (const c of (p.lastComments || []).slice(0, 1)) bits.push(`${p.key}: ${c.by ? c.by + ' asks: ' : ''}${c.body}`);
+    const st = p.review === 'approved' ? (ru ? 'одобрен' : 'approved')
+      : p.review === 'changes' ? (ru ? 'изменения запрошены' : 'changes requested')
+      : p.comments > 0 ? (ru ? p.comments + ' комм. ревью' : p.comments + ' review comment' + (p.comments > 1 ? 's' : ''))
+      : p.state === 'merged' ? (ru ? 'смержен' : 'merged') : (ru ? 'ждёт ревью' : 'awaiting review');
+    bits.push(`${p.key}: ${st}${p.ci === 'fail' ? (ru ? ', CI падает' : ', CI failing') : p.ci === 'ok' ? (ru ? ', CI зелёный' : ', CI green') : ''}`);
+    for (const c of (p.lastComments || []).slice(0, 1)) bits.push(`${p.key}: ${c.by ? c.by + ': ' : ''}${c.body}`);
   }
-  if (m.git && m.git.unpushed > 0) bits.push(`${m.git.unpushed} unpushed commit${m.git.unpushed > 1 ? 's' : ''}`);
+  if (m.git && m.git.unpushed > 0) bits.push(ru ? `не запушено коммитов: ${m.git.unpushed}` : `${m.git.unpushed} unpushed commit${m.git.unpushed > 1 ? 's' : ''}`);
   if (m.questions && m.questions.length) bits.push(m.questions[0].text);
   return {
     desc: '',
-    where: bits.length ? bits.join(' · ') : 'The session is idle; nothing pending was collected.',
+    where: bits.length ? bits.join(' · ') : (ru ? L.ru.idle : L.en.idle),
   };
 }
 // the session title is often the whole first prompt: keep the first sentence, ~1 line
@@ -223,11 +239,13 @@ async function rebuild(token, r) {
     .concat(questionsFromTail(tail, 2));
   const kind = prs.length ? 'pr' : 'research';
   const task = shortTask((r && (r.title || r.name)) || (cwd ? path.basename(cwd) : token));
+  const userText = tail && tail.text ? (tail.text.match(/USER: ([^\n]+)/g) || []).join(' ') : '';
+  const lang = /[Ѐ-ӿ]/.test(userText + ' ' + task) ? 'ru' : 'en';
   const facts = JSON.stringify({ prs: prs.map((p) => ({ key: p.key, state: p.state, review: p.review,
       comments: p.comments, ci: p.ci, lastComments: p.lastComments })),
     git, questions: questions.map((q) => q.text) });
-  const m = manifest(token, r, { prs, signals, questions, git, kind, task });
-  m.desc = tail && tail.text ? clip((tail.text.match(/USER: ([^\n]+)/) || [])[1] || '', 200) : '';
+  const m = manifest(token, r, { prs, signals, questions, git, kind, task, lang });
+  m.desc = userText ? clip((userText.match(/USER: ([^\n]+)/) || [])[1] || '', 200) : '';
   try { const n = await modelNarrative(task, facts, tail && tail.text); m.desc = n.desc || m.desc; m.where = n.where; }
   catch (_) { Object.assign(m, templateNarrative(m)); }
   m.where = m.where.replace(/^where we are:\s*/i, '');
