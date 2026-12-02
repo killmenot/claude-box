@@ -250,8 +250,8 @@ function panelEnv() {
   delete e.WEB_TERMINAL_PASSWORD; delete e.NGROK_AUTHTOKEN;
   return e;
 }
-// the model + provider env for agent runs: the box's default from /models (e.g. the owner's
-// glm/GLM-5.3-Flash) when connected; the Claude account haiku only as the fallback
+// the model + provider env for agent runs: the Claude account (MODEL, haiku) unless WEB_BG_MODEL
+// picks another provider's model (web-models.js bgSelect)
 function runModel() {
   const bg = bgModelFn ? bgModelFn() : null;
   if (!bg) return { model: MODEL, env: panelEnv() };

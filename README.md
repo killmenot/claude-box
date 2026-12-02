@@ -248,7 +248,13 @@ last four characters. In a chat, the model button next to the status (e.g. `Opus
 model: within Claude it changes right away; another provider restarts the session's process with that
 provider's key and resumes the same conversation (not while an answer is running). Other providers do
 not support everything Claude does, so a long Claude conversation may not carry over cleanly.
-Inbox, Today and the Jira search always run on Claude.
+The background runs (the Today agent, Inbox triage and the Current task brief) stay on the Claude
+account (haiku) unless the env file says otherwise: they read your calendar, Jira, Slack, mail and
+session transcripts, and `WEB_BG_MODEL` decides whether another provider gets that. `WEB_BG_MODEL=default`
+uses the box's default model when it is not a Claude one (a Claude default such as Opus would cost
+far more than haiku every few minutes); `WEB_BG_MODEL=glm/GLM-5.3-Flash` names one model. A model whose
+provider is not connected is never swapped for another: the runs stay on Claude. The Jira search
+always runs on Claude.
 
 The older way still works: a provider block in `.env` applies to the whole box and shows up in
 Settings as connected "from .env":

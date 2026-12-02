@@ -152,8 +152,7 @@ async function modelNarrative(task, facts, tailText) {
   if (MODEL_OFF || !deps.chat || !deps.chat.getSdk) throw new Error('model off');
   const sdk = await deps.chat.getSdk();
   if (!sdk) throw new Error('Agent SDK not loaded');
-  // the box's default chat model (the owner picked it in /models — e.g. glm/GLM-5.3-Flash);
-  // the plain SDK default (the Claude account) is the fallback when no provider is connected.
+  // the Claude account (haiku) unless WEB_BG_MODEL picks another provider's model (bgSelect)
   const bg = deps.bgModel ? deps.bgModel() : null;
   const env = Object.assign({}, process.env, { CLAUDE_WEB_CHAT: '1' });
   delete env.WEB_TERMINAL_PASSWORD; delete env.NGROK_AUTHTOKEN;

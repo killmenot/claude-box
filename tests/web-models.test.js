@@ -65,3 +65,19 @@ test('the default is written for console sessions; removing a provider resets it
   assert.ok(!/ANTHROPIC_BASE_URL=/.test(env2));
   assert.match(env2, /export ANTHROPIC_MODEL='claude-opus-5-5'/);
 });
+
+test('background runs: on the Claude account unless WEB_BG_MODEL asks for another provider', () => {
+  assert.strictEqual(m.bgSelect(undefined), null, 'unset: the Claude account');
+  assert.strictEqual(m.bgSelect(''), null);
+  assert.strictEqual(m.bgSelect('  '), null);
+  m.setKey('glm', 'zai-secret-1234');               // the test before removed it
+  m.setDefault('glm/GLM-5.3-Flash');
+  assert.strictEqual(m.bgSelect('default').ref, 'glm/GLM-5.3-Flash', 'default: the box default model');
+  assert.strictEqual(m.bgSelect('glm/GLM-5.3-Flash').ref, 'glm/GLM-5.3-Flash');
+  m.setDefault('claude/claude-opus-5-5');
+  assert.strictEqual(m.bgSelect('default'), null, 'a Claude default (Opus) does not replace haiku');
+  assert.strictEqual(m.bgSelect('claude/claude-sonnet-5-5').ref, 'claude/claude-sonnet-5-5', 'an explicit Claude model is honored');
+  m.removeKey('glm');
+  assert.strictEqual(m.bgSelect('glm/GLM-5.3-Flash'), null, 'not connected: no other model in its place');
+  assert.strictEqual(m.bgSelect('nonsense'), null);
+});

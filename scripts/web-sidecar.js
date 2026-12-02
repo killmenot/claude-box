@@ -179,9 +179,11 @@ try { models = require(process.env.WEB_MODELS_MODULE || './web-models.js'); } ca
 // the model + env for background runs (Today agent, Inbox triage, session brief): the box's
 // DEFAULT model from /models (e.g. the owner's glm/GLM-5.3-Flash), not the Claude account —
 // which can be blocked by a verification portal while the provider models keep working.
+// the background runs' model (Today, Inbox, the brief): WEB_BG_MODEL, see web-models.js bgSelect;
+// null keeps them on the Claude account
 const bgModel = () => {
-  if (!models || !models.resolve) return null;
-  const sel = models.resolve(process.env.WEB_BG_MODEL || '');
+  if (!models || !models.bgSelect) return null;
+  const sel = models.bgSelect(process.env.WEB_BG_MODEL);
   if (!sel) return null;
   const base = Object.assign({}, process.env, { CLAUDE_WEB_CHAT: '1' });
   delete base.WEB_TERMINAL_PASSWORD; delete base.NGROK_AUTHTOKEN;

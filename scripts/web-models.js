@@ -113,6 +113,22 @@ function envFor(sel, base) {
   return e;
 }
 
+// The model of the background runs (the Today agent, Inbox triage, the session brief), from
+// WEB_BG_MODEL in the env file. Those runs read the calendar, Jira, Slack, mail and session
+// transcripts, so by default they stay on the Claude account (null: the caller's own Claude model,
+// haiku), and another provider gets that data only when the owner asks for it:
+//   unset / ''          -> null
+//   default             -> the box's default model, when it is not a Claude one (a Claude default,
+//                          often Opus, would cost far more than haiku on runs every few minutes)
+//   <provider>/<model>  -> that model, when its provider is connected (else null, never another one)
+function bgSelect(value) {
+  const v = String(value == null ? '' : value).trim();
+  if (!v) return null;
+  if (v === 'default') { const sel = resolve(defaultRef()); return sel && sel.provider !== 'claude' ? sel : null; }
+  const sel = resolve(v);
+  return sel && sel.ref === v ? sel : null;
+}
+
 // console sessions: the default provider as exports (nothing written until a default is picked)
 const shq = (s) => "'" + String(s).replace(/'/g, "'\\''") + "'";
 function writeConsoleEnv(o) {
@@ -172,4 +188,4 @@ function setDefault(ref) {
 
 try { migrate(); } catch (e) { console.error('models: migrate', e.message); }
 
-module.exports = { PROVIDERS, DEFAULT_REF, list, resolve, envFor, setKey, removeKey, setDefault, detect, migrate };
+module.exports = { PROVIDERS, DEFAULT_REF, list, resolve, bgSelect, envFor, setKey, removeKey, setDefault, detect, migrate };
