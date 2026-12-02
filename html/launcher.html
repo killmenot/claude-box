@@ -5698,11 +5698,11 @@ function rpRender(){
       hk:same?same.hk:'need:'+(n.url||n.title), hs:same?same.hs:''}; })));
   // a block shows only when its connector is there (a.sources from the last agent run; old snapshots: all)
   var on=function(k){ return !a.sources || a.sources[k]!==false; };
-  var pAct=PANES[ACTIVE], actKey=pAct&&(pAct.token||('cwd:'+pAct.cwd));
-  if(rpOn() && actKey) briefMaybeLoad();
+  var pAct=PANES[ACTIVE], actKey=pAct&&(pAct.token||('cwd:'+pAct.cwd||''));
+  if(actKey) briefMaybeLoad();
   // only the ACTIVE session's brief: a stale one from the previous session is worse than none.
   // No server data (yet / route missing / request hung) -> the local fallback renders instead.
-  if(rpOn() && actKey){
+  if(actKey){
     if(RP.brief && RP.briefKey===actKey) h+=rpSec('brief','Current task', bAgeTag(RP.brief), briefHtml(RP.brief), 0);
     else if(pAct.ctx) h+=rpSec('brief','Current task','…', briefHtml(briefLocal(pAct)), 0);
     else h+=rpSec('brief','Current task','…','<div class="rpbrf"><div class="bd mutc">collecting…</div></div>', 0);
@@ -5758,7 +5758,6 @@ function briefLocal(p){
     questions:[], actions:actions.slice(0,5), building:false };
 }
 function briefMaybeLoad(force){
-  if(!rpOn()) return;
   var p=PANES[ACTIVE];
   var key=p&&(p.token||('cwd:'+p.cwd));
   if(!key){ if(RP.brief){ RP.brief=null; rpRender(); } return; }
