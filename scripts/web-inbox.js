@@ -131,10 +131,15 @@ async function triage(row, t) {
   if (!sdk) throw new Error('Agent SDK not loaded');
   const env = Object.assign({}, process.env, { CLAUDE_WEB_CHAT: '1' });
   delete env.WEB_TERMINAL_PASSWORD; delete env.NGROK_AUTHTOKEN;
+  // the box's default model from /models (e.g. the owner's glm/GLM-5.3-Flash) when connected;
+  // the Claude account haiku is only the fallback
+  const bg = deps.bgModel ? deps.bgModel() : null;
+  const mdl = bg ? bg.model : MODEL;
+  const runEnv = bg ? Object.assign({}, env, bg.env) : env;
   const deny = { behavior: 'deny', message: 'No tools in this run.' };
-  const rec = deps.wire ? await deps.wire.begin('inbox', 'Inbox: ' + (row.title || row.name || row.token), env, { token: row.token, cid: row.claudeSessionId }) : { id: null, env, finish() {} };
+  const rec = deps.wire ? await deps.wire.begin('inbox', 'Inbox: ' + (row.title || row.name || row.token), runEnv, { token: row.token, cid: row.claudeSessionId }) : { id: null, env: runEnv, finish() {} };
   const q = sdk.query({ prompt: prompt(row, t), options: {
-    cwd: HOME, model: MODEL, persistSession: false, maxTurns: 3, permissionMode: 'default', env: rec.env,
+    cwd: HOME, model: mdl, persistSession: false, maxTurns: 3, permissionMode: 'default', env: rec.env,
     settingSources: [], mcpServers: {}, strictMcpConfig: true,      // no user settings, hooks or connectors
     disallowedTools: ['Bash', 'Read', 'Grep', 'Glob', 'Write', 'Edit', 'NotebookEdit', 'Agent', 'Task', 'WebFetch', 'WebSearch',
       'Workflow', 'CronCreate', 'CronDelete', 'RemoteTrigger', 'PushNotification', 'SendMessage', 'ScheduleWakeup', 'Skill', 'TodoWrite'],

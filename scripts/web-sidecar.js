@@ -98,20 +98,20 @@ catch (e) { console.error('tasks disabled:', e.message); }
 let wire = null;      // records what the background agents send to the model and get back (web-wire.js)
 try { wire = require(process.env.WEB_WIRE_MODULE || './web-wire.js'); } catch (e) { console.error('wire log disabled:', e.message); }
 let panel = null;     // the right-hand "Today" panel (GitHub + an MCP snapshot collected by a cheap agent)
-try { panel = require(process.env.WEB_PANEL_MODULE || './web-panel.js'); if (chat && chat.getSdk) panel.init({ getSdk: chat.getSdk, wire }); }
+try { panel = require(process.env.WEB_PANEL_MODULE || './web-panel.js'); if (chat && chat.getSdk) panel.init({ getSdk: chat.getSdk, wire, bgModel }); }
 catch (e) { console.error('panel disabled:', e.message); }
 let inbox = null;     // the Inbox coordinator: one card per session that needs a look (web-inbox.js)
 try {
   inbox = require(process.env.WEB_INBOX_MODULE || './web-inbox.js');
   if (chat && chat.getSdk) {
     inbox.init({ getSdk: chat.getSdk, wire, listSessions: () => chat.decorate(registry.list()), pendingPerms: chat.pendingPerms,
-      answerPerm: chat.answerPerm, sendTo: chat.sendTo, transcriptPath: chat.transcriptPath });
+      answerPerm: chat.answerPerm, sendTo: chat.sendTo, transcriptPath: chat.transcriptPath, bgModel });
   }
 } catch (e) { console.error('inbox disabled:', e.message); }
 let brief = null;     // the session brief for the right panel: task, PRs, signals, actions (web-brief.js)
 try {
   brief = require(process.env.WEB_BRIEF_MODULE || './web-brief.js');
-  if (chat && chat.getSdk) brief.init({ chat, registry, context, inbox });
+  if (chat && chat.getSdk) brief.init({ chat, registry, context, inbox, bgModel });
 } catch (e) { console.error('brief disabled:', e.message); }
 // small JSON request bodies only
 function readJson(req, limit, cb) {
@@ -176,6 +176,17 @@ let auth = webGuard.makeAuth({ user: USER, password: PW, store: authStore, cooki
 let TTYD_AUTH = '';
 let models = null;              // model providers (web-models.js)
 try { models = require(process.env.WEB_MODELS_MODULE || './web-models.js'); } catch (e) { console.error('models disabled:', e.message); }
+// the model + env for background runs (Today agent, Inbox triage, session brief): the box's
+// DEFAULT model from /models (e.g. the owner's glm/GLM-5.3-Flash), not the Claude account —
+// which can be blocked by a verification portal while the provider models keep working.
+const bgModel = () => {
+  if (!models || !models.resolve) return null;
+  const sel = models.resolve(process.env.WEB_BG_MODEL || '');
+  if (!sel) return null;
+  const base = Object.assign({}, process.env, { CLAUDE_WEB_CHAT: '1' });
+  delete base.WEB_TERMINAL_PASSWORD; delete base.NGROK_AUTHTOKEN;
+  return { model: sel.model, env: models.envFor(sel, base) };
+};
 let claudeLogin = null;         // the in-flight 'claude auth login' process (onboarding model step)
 let jiraLogin = null;           // the in-flight 'claude mcp login atlassian' process (onboarding Jira step)
 function ttydHeaders(h) {

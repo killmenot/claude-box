@@ -35,8 +35,9 @@ const HIDDEN_DAYS = 60;
 
 function log(...a) { console.error('[panel]', ...a); }
 let getSdk = async () => null;
+let bgModelFn = null;              // the box's default model + provider env (web-sidecar.js)
 let wireMod = null;   // web-wire.js: records this agent's model traffic
-function init(o) { if (o && o.getSdk) getSdk = o.getSdk; if (o && o.wire) wireMod = o.wire; }
+function init(o) { if (o && o.getSdk) getSdk = o.getSdk; if (o && o.wire) wireMod = o.wire; if (o && o.bgModel) bgModelFn = o.bgModel; }
 
 // ---------------------------------------------------------------- GitHub (direct)
 // team review requests count only in repos I work in: where I opened or reviewed a PR lately
@@ -196,8 +197,8 @@ function resultText(c) {
   if (Array.isArray(c)) return c.map((x) => (x && x.type === 'text' ? x.text : x && x.type ? '[' + x.type + ']' : '')).join('\n');
   try { return JSON.stringify(c); } catch (_) { return ''; }
 }
-function newRun(reason, t0) {
-  return { id: new Date(t0).toISOString().replace(/[:.]/g, '-'), reason, model: MODEL, started: new Date(t0).toISOString(),
+function newRun(reason, t0, model) {
+  return { id: new Date(t0).toISOString().replace(/[:.]/g, '-'), reason, model: model || MODEL, started: new Date(t0).toISOString(),
     status: 'running', events: [], connectors: null };
 }
 function runEvent(run, e) { if (run && run.events.length < 400) run.events.push(Object.assign({ t: Date.now() }, e)); }
@@ -237,6 +238,13 @@ function panelEnv() {
   delete e.WEB_TERMINAL_PASSWORD; delete e.NGROK_AUTHTOKEN;
   return e;
 }
+// the model + provider env for agent runs: the box's default from /models (e.g. the owner's
+// glm/GLM-5.3-Flash) when connected; the Claude account haiku only as the fallback
+function runModel() {
+  const bg = bgModelFn ? bgModelFn() : null;
+  if (!bg) return { model: MODEL, env: panelEnv() };
+  return { model: bg.model, env: Object.assign(panelEnv(), bg.env) };
+}
 function readSnapshot() { try { return JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch (_) { return null; } }
 function agentRun(reason) {
   if (agent.running) return agent.running;
@@ -245,7 +253,8 @@ function agentRun(reason) {
     if (!sdk) { agent.error = 'Agent SDK not loaded'; return; }
     const t0 = Date.now(); agent.lastRun = t0; let out = null, cost = null, err = null, sources = null;
     const calls = {}, answered = {}; // tool_use id -> source; sources with a non-error tool result
-    const run = agent.current = newRun(reason, t0);
+    const rm = runModel();
+    const run = agent.current = newRun(reason, t0, rm.model);
     let wireRec = null;
     try {
       if (!gh.data && !gh.busy) await ghRun(); else if (gh.busy) await gh.busy;
@@ -254,10 +263,11 @@ function agentRun(reason) {
       let release; const gate = new Promise((r) => { release = r; });
       const prompt = agentPrompt(gh.data);
       async function* input() { await gate; yield { type: 'user', message: { role: 'user', content: prompt }, parent_tool_use_id: null }; }
-      const rec = wireMod ? await wireMod.begin('today', 'Today panel: ' + reason, panelEnv()) : { id: null, env: panelEnv(), finish() {} };
-      run.wire = rec.id; wireRec = rec;
+      const rm = runModel();
+      const rec = wireMod ? await wireMod.begin('today', 'Today panel: ' + reason, rm.env) : { id: null, env: rm.env, finish() {} };
+      run.wire = rec.id; wireRec = rec; run.model = rm.model;
       const q = sdk.query({ prompt: input(), options: {
-        cwd: HOME, model: MODEL, persistSession: false, maxTurns: 30, permissionMode: 'default',
+        cwd: HOME, model: rm.model, persistSession: false, maxTurns: 30, permissionMode: 'default',
         // CLAUDE_WEB_CHAT keeps the tmux hook (notify.sh, loaded with the user's settings) out of this
         // run: otherwise every run registers as a session of whatever tmux tab was active last.
         env: rec.env,
@@ -321,7 +331,7 @@ function agentRun(reason) {
       } finally { clearTimeout(timer); }
     } catch (e) { err = String(e.message || e); }
     if (out) {
-      const snap = Object.assign({ at: new Date().toISOString(), took: Math.round((Date.now() - t0) / 1000), cost, model: MODEL }, out,
+      const snap = Object.assign({ at: new Date().toISOString(), took: Math.round((Date.now() - t0) / 1000), cost, model: run.model || MODEL }, out,
         sources ? { sources } : {});
       // the model sometimes writes a key as a markdown link: keep the bare key, the link goes to url
       if (Array.isArray(snap.jira)) snap.jira = snap.jira.map((i) => { const c = cleanIssue(i); return Object.assign({}, i, { key: c.key, url: c.url }); });
@@ -436,9 +446,10 @@ async function jiraRun(label, prompt, max) {
   // the claude.ai connectors come up some seconds after start: the prompt waits for them
   let release; const gate = new Promise((r) => { release = r; });
   async function* input() { await gate; yield { type: 'user', message: { role: 'user', content: prompt }, parent_tool_use_id: null }; }
-  const rec = wireMod ? await wireMod.begin('today', label, panelEnv()) : { id: null, env: panelEnv(), finish() {} };
+  const rm = runModel();
+  const rec = wireMod ? await wireMod.begin('today', label, rm.env) : { id: null, env: rm.env, finish() {} };
   const q = sdk.query({ prompt: input(), options: {
-    cwd: HOME, model: MODEL, persistSession: false, maxTurns: 8, permissionMode: 'default', env: rec.env,
+    cwd: HOME, model: rm.model, persistSession: false, maxTurns: 8, permissionMode: 'default', env: rec.env,
     hooks: { PreToolUse: [{ hooks: [async (h) => {
       const n = String((h && h.tool_name) || '');
       return !n.startsWith('mcp__') || isReadTool(n) ? { continue: true } : {

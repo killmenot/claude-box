@@ -158,13 +158,14 @@ async function modelNarrative(task, facts, tailText) {
   if (!sdk) throw new Error('Agent SDK not loaded');
   // the box's default chat model (the owner picked it in /models — e.g. glm/GLM-5.3-Flash);
   // the plain SDK default (the Claude account) is the fallback when no provider is connected.
-  const sel = deps.models && deps.models.resolve ? deps.models.resolve(MODEL) : null;
+  const bg = deps.bgModel ? deps.bgModel() : null;
   const env = Object.assign({}, process.env, { CLAUDE_WEB_CHAT: '1' });
   delete env.WEB_TERMINAL_PASSWORD; delete env.NGROK_AUTHTOKEN;
-  const runEnv = sel && deps.models.envFor ? deps.models.envFor(sel, env) : env;
+  const runEnv = bg ? Object.assign(env, bg.env) : env;
+  const mdl = bg ? bg.model : (MODEL || 'claude-haiku-5-5');
   const deny = { behavior: 'deny', message: 'No tools in this run.' };
   const q = sdk.query({ prompt: briefPrompt(task, facts, tailText), options: {
-    cwd: HOME, model: sel ? sel.model : (MODEL || 'claude-haiku-5-5'), persistSession: false, maxTurns: 3,
+    cwd: HOME, model: mdl, persistSession: false, maxTurns: 3,
     permissionMode: 'default', env: runEnv,
     settingSources: [], mcpServers: {}, strictMcpConfig: true,
     disallowedTools: ['Bash', 'Read', 'Grep', 'Glob', 'Write', 'Edit', 'NotebookEdit', 'Agent', 'Task', 'WebFetch', 'WebSearch'],
