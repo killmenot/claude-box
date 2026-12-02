@@ -231,7 +231,7 @@ function resumeFromTranscript(file) {
       ? c.filter((b) => b && b.type === 'text').map((b) => b.text || '').join('\n') : '';
     if (o.type === 'user') {
       if (sawReq && txt.trim()) break;                       // the next real user turn ends the table
-      if (/^(резюме|resume|сводка|итог)\b/i.test(txt.trim())) sawReq = true;
+      if (/^\/?(резюме|resume|сводка|итог)\b/i.test(txt.trim())) sawReq = true;
     } else if (o.type === 'assistant' && sawReq && txt.trim()) {
       md = txt.trim();                                       // keep the last table entry
     }
