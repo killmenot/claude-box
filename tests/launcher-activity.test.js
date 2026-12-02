@@ -40,16 +40,18 @@ test('a fresh turn waits for the model and counts the seconds', () => {
   assert.strictEqual(a.boot, false);
 });
 
-test('thinking: the label, a rough token count and the last line of the thought', () => {
+test('thinking: the label, a rough token count, the t/s and a one-line tail', () => {
   const a = actStart(T0);
   actOn(a, se({ type: 'content_block_start', content_block: { type: 'thinking' } }), T0 + 2000);
   actOn(a, se({ type: 'content_block_delta', delta: { type: 'thinking_delta', thinking: 'First idea.\nNow checking the ' } }), T0 + 3000);
   actOn(a, se({ type: 'content_block_delta', delta: { type: 'thinking_delta', thinking: 'org settings' + 'x'.repeat(1300) } }), T0 + 4000);
   const v = actView(a, T0 + 7000);
   assert.strictEqual(v.label, 'Thinking…');
-  assert.strictEqual(v.meta, '5s · ~335 tokens');
-  assert.ok(v.tail.startsWith('…') && v.tail.length === 161, v.tail);
+  assert.match(v.meta, /~33\d tokens/);
+  assert.match(v.meta, /\d+ t\/s/);                       // generation speed, smoothed
+  assert.ok(!v.tail.includes('\n') && v.tail.length <= 90, v.tail);   // one line, restarts when full
   assert.doesNotMatch(v.tail, /First idea/);
+  assert.ok(v.tail.includes('x'), 'shows the newest text: ' + v.tail);
 });
 
 test('the reply being typed hides the line; its cursor says enough', () => {
