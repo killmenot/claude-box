@@ -1085,6 +1085,11 @@
   #rpgrip{position:absolute;left:-3px;top:0;bottom:0;width:7px;cursor:col-resize;z-index:5}
   #rpgrip::after{content:"";position:absolute;left:3px;top:0;bottom:0;width:1px;background:var(--line)}
   #rpgrip:hover::after,#rpgrip.drag::after{width:3px;left:2px;background:var(--iris)}
+  /* the thought behind the activity line: hidden until the label is clicked */
+  .chat .act .al{cursor:pointer}
+  .chat .act .afull{display:none;white-space:pre-wrap;max-height:240px;overflow:auto;margin:6px 0 0 19px;
+    padding:7px 9px;border-radius:8px;background:var(--bubble);color:var(--slate);font-size:11.5px;line-height:1.5}
+  .chat .act .afull.on{display:block}
   .rpi{position:relative;display:block;margin:1px 8px;padding:6px 30px 6px 10px;border-radius:9px;cursor:pointer}
   .rpi:hover{background:var(--hover)}
   .rpi .rphide{position:absolute;right:6px;top:6px;display:none;border:0;background:var(--panel);color:var(--mute);border-radius:5px;
@@ -1731,7 +1736,7 @@ function buildChat(p){
   p.ta=c.querySelector('textarea'); p.go=c.querySelector('.go'); p.stopb=c.querySelector('.stopbtn');
   p.stat=c.querySelector('.stat'); p.ctxm=c.querySelector('.ctxm'); p.modelb=c.querySelector('.modelbtn');
   p.modelb.addEventListener('click', function(e){ e.stopPropagation(); openModelMenu(p, p.modelb); });
-  p.actEl=c.querySelector('.act');
+  p.actEl=c.querySelector('.act'); p.actEl.setAttribute('data-pkey', p.key);
   p.ctxm.addEventListener('click', function(){ statsOpen(p,'context','/context'); });
   p.ctxm.addEventListener('keydown', function(e){ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); statsOpen(p,'context','/context'); } });
   p.banners=c.querySelector('.banners'); p.permsEl=c.querySelector('.perms'); p.agbar=c.querySelector('.agbar');
@@ -3661,9 +3666,9 @@ function actOn(a, m, now){
           if(dt>=0.5){ var tps=(a.chars-a.rateChars)/4/dt;
             a.tps=Math.round(0.6*(a.tps||tps)+0.4*tps); a.rateAt=now; a.rateChars=a.chars; } }
       }
-      if(d.type==='thinking_delta'){                       // the one-line tail: fill ~90 chars,
-        a.tail=(a.tail+t).slice(-600); a.segLen+=t.length; // then restart from the newest text
-        if(a.segLen>90) a.segLen=40;
+      if(d.type==='thinking_delta'){                       // keep the thought for the click-to-open view
+        a.tail=(a.tail+t).slice(-600);
+        a.thinkFull=((a.thinkFull||'')+t).slice(-8000);
       }
     } else if(ev.type==='content_block_stop' && a.phase==='draft') actPhase(a,'tool',now);
   } else if(m.type==='assistant'){
@@ -3701,26 +3706,29 @@ function actView(a, now){
       meta.push('~'+ctxK(Math.round(a.chars/4))+' tokens');
       if(a.tps>=1) meta.push(Math.round(a.tps)+' t/s');   // generation speed, refreshed every second
     }
-    if(a.phase==='think'){                                // one line: the newest ~segLen chars,
-      var seg=a.segLen? a.tail.slice(-a.segLen) : a.tail; // after 90 it restarts from the newest
-      tail=(seg.trim().split('\n').pop()||'').trim();
-      if(tail.length>90) tail='…'+tail.slice(-90);
-    }
+    // no running tail in the line; the full thought opens on click (actRender / the .afull block)
   }
-  return {stalled:stalled, label:lbl, meta:meta.join(' · '), tail:tail};
+  return {stalled:stalled, label:lbl, meta:meta.join(' · '), tail:'', full:(a.phase==='think')? (a.thinkFull||'') : ''};
 }
 // flow: the caller has already taken before() and scrolls after its own changes
 function actRender(p, flow){
   var e=p.actEl; if(!e) return;
   var v=(p.state==='running'||p.state==='starting') && actView(p.act, Date.now());
   if(!v){ e.classList.remove('on'); return; }
-  var was=e.classList.contains('on'), tail=e.querySelector('.at').textContent, grows=!flow && (!was || tail!==v.tail);
+  var was=e.classList.contains('on'), grows=!flow && !was;
   if(grows) before(p);
   e.className='act on'+(v.stalled?' stall':'');
+  e.querySelector('.al').style.cursor='pointer';        // the label toggles the thought text
+  e.querySelector('.al').title='Show what it is thinking';
   // text only: rebuilding the nodes would restart the spinner every second
   e.querySelector('.al').textContent=v.label;
   e.querySelector('.am').textContent=v.meta?'· '+v.meta:'';
-  e.querySelector('.at').textContent=v.tail;
+  var at=e.querySelector('.at'); at.textContent=v.tail||''; at.style.display=v.tail?'':'none';
+  var full=e.querySelector('.afull');
+  if(!full){ full=document.createElement('div'); full.className='afull'; e.appendChild(full); }
+  var open=p.actOpen && v.full;
+  full.classList.toggle('on', !!open);
+  if(open && full.textContent!==v.full) full.textContent=v.full;
   if(grows) scrollEnd(p);
 }
 setInterval(function(){
@@ -5779,9 +5787,10 @@ function briefMaybeLoad(force){
   }
   if(p.briefBusy) return;
   p.briefBusy=true;
+  var switched = RP.briefKey!==key;                                    // session switch: refresh for real
   var ctrl=('AbortController' in window)?new AbortController():null;
   var timer=ctrl?setTimeout(function(){ ctrl.abort(); }, 8000):null;   // a hung request must not wedge the card
-  fetch('brief?'+(p.token?'id='+encodeURIComponent(p.token):'cwd='+encodeURIComponent(p.cwd))+(force?'&refresh=1':''), ctrl?{signal:ctrl.signal}:undefined)
+  fetch('brief?'+(p.token?'id='+encodeURIComponent(p.token):'cwd='+encodeURIComponent(p.cwd))+((force||switched)?'&refresh=1':''), ctrl?{signal:ctrl.signal}:undefined)
     .then(function(r){ return r.ok?r.json():null; }).then(function(d){
       p.briefBusy=false; if(timer) clearTimeout(timer);
       if(!d){                                                    // no /brief route on this box yet: local mode
@@ -5812,6 +5821,7 @@ function briefHtml(b){
   h+='<div class="bt">'+esc(task)+'</div>';
   if(desc) h+='<div class="bd">'+esc(desc)+'</div>';
   if(where) h+='<div class="wh"><b>Where we are:</b> '+esc(where)+'</div>';
+  if(b.resumeMd) h+='<div class="rpmdbody'+(changed?' appear':'')+'">'+md(b.resumeMd)+'</div>';
   if(b.git&&b.git.branch&&(b.git.unpushed>0||b.git.dirty)){
     h+='<div class="chips">';
     if(b.git.unpushed>0) h+='<span class="chip">'+b.git.unpushed+' unpushed</span>';
@@ -5873,6 +5883,13 @@ function briefSend(text, btn){
 $('rpbody').addEventListener('click', function(e){
   var b=e.target.closest('[data-bsend]');
   if(b) briefSend(b.getAttribute('data-bsend'), b);
+});
+// clicking "Thinking…" toggles the full thought text under the activity line
+document.addEventListener('click', function(e){
+  var al=e.target.closest('.act .al'); if(!al) return;
+  var actEl=al.closest('.act'), key=actEl && actEl.getAttribute('data-pkey');
+  var p=key && PANES[key]; if(!p || !p.act) return;
+  p.actOpen=!p.actOpen; actRender(p);
 });
 // ---- draggable width of the right panel: drag the left edge, persisted per browser ----
 (function(){

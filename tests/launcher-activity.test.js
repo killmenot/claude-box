@@ -40,7 +40,7 @@ test('a fresh turn waits for the model and counts the seconds', () => {
   assert.strictEqual(a.boot, false);
 });
 
-test('thinking: the label, a rough token count, the t/s and a one-line tail', () => {
+test('thinking: the label, a rough token count, the t/s; the tail is gone, the thought kept for click', () => {
   const a = actStart(T0);
   actOn(a, se({ type: 'content_block_start', content_block: { type: 'thinking' } }), T0 + 2000);
   actOn(a, se({ type: 'content_block_delta', delta: { type: 'thinking_delta', thinking: 'First idea.\nNow checking the ' } }), T0 + 3000);
@@ -49,9 +49,8 @@ test('thinking: the label, a rough token count, the t/s and a one-line tail', ()
   assert.strictEqual(v.label, 'Thinking…');
   assert.match(v.meta, /~33\d tokens/);
   assert.match(v.meta, /\d+ t\/s/);                       // generation speed, smoothed
-  assert.ok(!v.tail.includes('\n') && v.tail.length <= 90, v.tail);   // one line, restarts when full
-  assert.doesNotMatch(v.tail, /First idea/);
-  assert.ok(v.tail.includes('x'), 'shows the newest text: ' + v.tail);
+  assert.strictEqual(v.tail, '', 'the line shows no running text anymore');
+  assert.ok(v.full.includes('First idea') && v.full.includes('x'), 'the thought text is kept for the click view');
 });
 
 test('the reply being typed hides the line; its cursor says enough', () => {
