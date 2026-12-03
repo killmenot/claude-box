@@ -48,6 +48,22 @@ test('later starts keep the user\'s own settings and MCP servers', () => {
   assert.strictEqual(c.numStartups, 5);
 });
 
+test('GRAFANA_INSTANCES: a grafana-<id> server per instance, gone when its id is dropped', () => {
+  const keys = ['GRAFANA_INSTANCES', 'GRAFANA_PROD_URL', 'GRAFANA_PROD_SERVICE_ACCOUNT_TOKEN'];
+  Object.assign(process.env, { GRAFANA_INSTANCES: 'prod', GRAFANA_PROD_URL: 'https://grafana-prod.example.com', GRAFANA_PROD_SERVICE_ACCOUNT_TOKEN: 'tok-secret-1' });
+  try {
+    seedDefaults();
+    let c = read('.claude.json');
+    assert.deepStrictEqual(Object.keys(c.mcpServers).sort(), ['grafana', 'grafana-prod', 'mine']);
+    assert.deepStrictEqual(c.mcpServers['grafana-prod'].args.slice(2), ['mcp-grafana']);
+    assert.ok(!JSON.stringify(c).includes('tok-secret-1'));
+    delete process.env.GRAFANA_INSTANCES;
+    seedDefaults();
+    c = read('.claude.json');
+    assert.deepStrictEqual(Object.keys(c.mcpServers).sort(), ['grafana', 'mine']);
+  } finally { for (const k of keys) delete process.env[k]; }
+});
+
 test('default deny rules reach an existing settings.json, the user\'s own stay', () => {
   fs.writeFileSync(path.join(tmp, '.claude/settings.json'), JSON.stringify({ permissions: { deny: ['Read(./secret)'], allow: ['Bash(ls)'] } }));
   seedDefaults();

@@ -132,6 +132,10 @@ function seedDefaults() {
         servers.playwright.command].concat(own) });
     }
     config.mcpServers = Object.assign({}, config.mcpServers, servers);
+    // GRAFANA_INSTANCES: one "grafana-<id>" server per instance, the "grafana" entry as the template;
+    // a removed id's server goes, a "grafana-*" server the user added by hand stays
+    const skipped = require('./grafana-instances.js').sync(config.mcpServers, mcp.mcpServers.grafana, env);
+    for (const s of skipped) warn(`GRAFANA_INSTANCES: "${s.id}" skipped: ${s.why}`);
   }
   // MCP_ATLASSIAN=0 in .env (the wizard asks) keeps the Atlassian server out of this box
   if (env.MCP_ATLASSIAN === '0') delete config.mcpServers.atlassian;

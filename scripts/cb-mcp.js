@@ -6,9 +6,16 @@
 //     The file is copied to a snapshot (so an earlier version stays viewable after the file is
 //     rewritten); the launcher sees the call in the chat stream and opens the panel.
 // Snapshots: ~/.claude/web-artifacts/<16 hex of the path's sha1>/<epoch ms>-<6 hex>.<ext>
+// Instructions: which Grafana MCP server is which (GRAFANA_INSTANCES and their labels, see
+// grafana-instances.js); none when the box has no Grafana.
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+
+// a broken helper must not take show_artifact down with it
+function instructions() {
+  try { return require('./grafana-instances.js').instructions(process.env); } catch (_) { return ''; }
+}
 
 const HOME = process.env.HOME || '/home/node';
 const SNAP_DIR = process.env.CB_ARTIFACT_DIR || path.join(HOME, '.claude', 'web-artifacts');
@@ -59,8 +66,11 @@ function fail(id, code, message) { process.stdout.write(JSON.stringify({ jsonrpc
 function handle(msg) {
   const { id, method, params } = msg || {};
   if (method === 'initialize') {
-    reply(id, { protocolVersion: (params && params.protocolVersion) || '2025-06-18', capabilities: { tools: {} },
-      serverInfo: { name: 'claude-box', version: '1.0.0' } });
+    const result = { protocolVersion: (params && params.protocolVersion) || '2025-06-18', capabilities: { tools: {} },
+      serverInfo: { name: 'claude-box', version: '1.0.0' } };
+    const text = instructions();
+    if (text) result.instructions = text;
+    reply(id, result);
   } else if (method === 'tools/list') reply(id, { tools: TOOLS });
   else if (method === 'tools/call') {
     const name = params && params.name;
