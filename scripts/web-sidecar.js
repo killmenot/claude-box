@@ -125,7 +125,7 @@ try {
 let brief = null;     // the session brief for the right panel: task, PRs, signals, actions (web-brief.js)
 try {
   brief = require(process.env.WEB_BRIEF_MODULE || './web-brief.js');
-  if (chat && chat.getSdk) brief.init({ chat, registry, context, inbox, bgModel });
+  if (chat && chat.getSdk) brief.init({ chat, registry, context, inbox, bgModel, wire });
 } catch (e) { console.error('brief disabled:', e.message); }
 // small JSON request bodies only
 function readJson(req, limit, cb) {
@@ -267,8 +267,14 @@ const handler = (req, res) => {
       json(res, 200, { items });
       return;
     }
-    if (path === '/brief' || path === '/brief/act' || path === '/brief/refresh') {   // the session brief (web-brief.js)
+    if (path === '/brief' || path === '/brief/act' || path === '/brief/refresh' || path === '/brief/runs' || path.startsWith('/brief/runs/')) {   // the session brief (web-brief.js)
       if (!brief) { json(res, 503, { enabled: false, error: 'brief module not loaded' }); return; }
+      if (path === '/brief/runs') { json(res, 200, brief.runs(new URL(req.url, 'http://x').searchParams.get('id') || '')); return; }
+      if (path.startsWith('/brief/runs/')) {                         // /brief/runs/<token>/<run id>
+        const [tok, id] = path.slice('/brief/runs/'.length).split('/').map((x) => decodeURIComponent(x || ''));
+        const r = brief.run(tok, id); if (!r) { json(res, 404, { ok: false }); return; }
+        json(res, 200, r); return;
+      }
       if (path === '/brief') {
         const q = new URL(req.url, 'http://x').searchParams;
         const id = q.get('id') || '';

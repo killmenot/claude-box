@@ -1054,7 +1054,22 @@
   .rpsec>*:last-child{margin-bottom:8px}
   /* the session brief: task, where we are, PR rows, signals, questions, action buttons */
   .rpbrf{padding:2px 18px 4px;font-size:12px}
-  .rpbrf .bt{font-weight:600;color:var(--ink);line-height:1.35}
+  .rpbrf .bt{font-weight:600;color:var(--ink);line-height:1.35;font-size:13px}
+  .rpbrf .bh{display:flex;align-items:center;gap:6px;margin:2px 0 4px}
+  .rpbrf .bst{font:600 11px var(--sans);border-radius:999px;padding:2px 8px;background:var(--bubble);border:1px solid var(--line);color:var(--slate)}
+  .rpbrf .bst::before{content:'●';margin-right:5px;font-size:9px;vertical-align:1px}
+  .rpbrf .bst.working::before{color:var(--live)} .rpbrf .bst.needs_you{border-color:rgba(224,161,0,.5);background:rgba(224,161,0,.1);color:var(--ink)}
+  .rpbrf .bst.needs_you::before{color:var(--wait)} .rpbrf .bst.waiting::before{color:#2563eb} .rpbrf .bst.done::before{color:var(--ok)}
+  .rpbrf .bst.blocked{border-color:rgba(220,38,38,.4)} .rpbrf .bst.blocked::before{color:var(--bad)} .rpbrf .bst.idle::before{color:var(--mute)}
+  .rpbrf .bk{font:600 10px var(--sans);text-transform:uppercase;letter-spacing:.06em;color:var(--mute)}
+  .rpbrf .bn{color:var(--mute);font-size:10.5px;margin-top:1px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .rpbrf table.brows{margin-top:7px}
+  .rpbrf table.brows td{line-height:1.4;padding:3px 4px}
+  .rpbrf table.brows .nx{color:var(--mute);font-size:11px}
+  .rpbrf table.brows tr.you td{background:rgba(224,161,0,.07)}
+  .rpbrf .bfoot{display:flex;gap:4px;margin-top:8px;justify-content:flex-end}
+  .rpbrf .blog{border:0;background:none;color:var(--mute);font:11px var(--sans);cursor:pointer;padding:2px 4px;border-radius:6px}
+  .rpbrf .blog:hover{background:var(--hover);color:var(--ink)}
   .rpbrf .bd{color:var(--slate);margin-top:3px;line-height:1.45}
   .rpbrf .wh{color:var(--body);margin-top:5px;line-height:1.45}
   .rpbrf .wh b{color:var(--slate);font-weight:600}
@@ -5785,21 +5800,15 @@ function briefLocal(p){
   var prs=items.filter(function(i){ return i.kind==='pr'; }).map(function(i){
     return { key:i.key, url:i.url||'', number:i.number||0, repo:String(i.key).split('#')[0],
       title:i.title||'', state:i.state||'', ci:i.ci||'', review:i.review||'', comments:i.comments||0, own:!!i.own }; });
-  var where=(ib&&ib.summary)?ib.summary:'';
-  if(ib&&ib.ask) where+=(where?' · ':'')+ib.ask;
   var actions=[];
-  var changes=prs.filter(function(p){ return p.state==='open'&&(p.review==='changes'||p.comments>0&&p.review!=='approved'); })[0];
-  var approved=prs.filter(function(p){ return p.state==='open'&&p.review==='approved'; })[0];
-  if(changes) actions.push({ label:'Fix review comments', text:'Fix the review comments in '+changes.key+' and push to the same branch.' });
-  if(approved) actions.push({ label:'Merge #'+approved.number, text:'Merge '+approved.key+'.' });
+  if(ib&&ib.action&&ib.action.label&&ib.action.text) actions.push(ib.action);
   actions.push({ label:'Continue', text:'Continue.' });
-  actions.push({ label:'Resume', text:'Resume.' });
-  if(ib&&ib.action&&ib.action.label&&ib.action.text) actions.unshift(ib.action);
-  return { token:p.token, task:row.title||row.name||(p.cwd?p.cwd.split('/').pop():''),
-    cwd:p.cwd||'', at:Date.now(), desc:'', where:where,
-    prs:prs, signals:{ slack:items.filter(function(i){ return i.kind==='slack'; }).slice(0,4),
+  actions.push({ label:'Resume', text:'/resume' });
+  return { token:p.token, title:row.title||row.name||(p.cwd?p.cwd.split('/').pop():''), name:'',
+    cwd:p.cwd||'', at:Date.now(), about:(ib&&ib.summary)||'', status:(ib&&ib.ask)?'needs you':'', state:(ib&&ib.ask)?'needs_you':'idle',
+    kind:'', rows:[], prs:prs, signals:{ slack:items.filter(function(i){ return i.kind==='slack'; }).slice(0,4),
       jira:items.filter(function(i){ return i.kind==='jira'; }).slice(0,4) },
-    questions:[], actions:actions.slice(0,5), building:false };
+    questions:[], actions:actions.slice(0,5), building:false, local:true };
 }
 function briefMaybeLoad(force){
   var p=PANES[ACTIVE];
@@ -5832,25 +5841,28 @@ function briefMaybeLoad(force){
 }
 function bAgeTag(b){
   var s=Math.floor((Date.now()-b.at)/1000);
-  return ago(s)+((b.model===null)?' · template':'')+(b.building?' · …':'');
+  return ago(s)+(b.building?' · …':'');
 }
+var BRF_ICON={done:'✅', doing:'🔄', you:'⚠️', failed:'❌', next:'➡️'};
 function briefHtml(b){
-  var bclip=function(s,n){ s=String(s==null?'':s); return s.length>n?s.slice(0,n)+'…':s; };
-  var prs=b.prs||[], sig=b.signals||{}, qs=b.questions||[], acts=b.actions||[];
-  var raw=(b.task||'').replace(/^task:\s*/i,'');
-  var cut=raw.split(/(?:[.!?]\s|\n)/,1)[0].trim();
-  var task=bclip(cut.length>8?cut:raw, 110);
-  var desc=(b.desc&&b.desc.slice(0,60)!==task.slice(0,60))?b.desc:'';
-  var where=(b.where||'').replace(/^where we are:\s*/i,'');
+  var prs=b.prs||[], sig=b.signals||{}, qs=b.questions||[], acts=b.actions||[], rows=b.rows||[];
   var h='<div class="rpbrf">';
-  h+='<div class="bt">'+esc(task)+'</div>';
-  if(desc) h+='<div class="bd">'+esc(desc)+'</div>';
-  if(where) h+='<div class="wh"><b>Where we are:</b> '+esc(where)+'</div>';
-  if(b.resumeMd) h+='<div class="rpmdbody'+(changed?' appear':'')+'">'+md(b.resumeMd)+'</div>';
-  if(b.git&&b.git.branch&&(b.git.unpushed>0||b.git.dirty)){
+  if(b.status) h+='<div class="bh"><span class="bst '+esc(b.state||'idle')+'">'+esc(b.status)+'</span>'+(b.kind?'<span class="bk">'+esc(b.kind)+'</span>':'')+'</div>';
+  h+='<div class="bt">'+esc(b.title||b.name||'')+'</div>';
+  if(b.name && b.title && b.name.slice(0,40).toLowerCase()!==b.title.slice(0,40).toLowerCase()) h+='<div class="bn">session: '+esc(b.name)+'</div>';
+  if(b.about) h+='<div class="bd">'+esc(b.about)+'</div>';
+  if(rows.length){
+    h+='<table class="brows">';
+    for(const r of rows) h+='<tr class="'+esc(r.s)+'"><td>'+(BRF_ICON[r.s]||'')+'</td><td>'+esc(r.what)+(r.next?'<div class="nx">→ '+esc(r.next)+'</div>':'')+'</td></tr>';
+    h+='</table>';
+  }
+  var g=b.git;
+  if(g && (g.unpushed>0 || g.dirty)){
     h+='<div class="chips">';
-    if(b.git.unpushed>0) h+='<span class="chip">'+b.git.unpushed+' unpushed</span>';
-    if(b.git.dirty) h+='<span class="chip">uncommitted changes</span>';
+    (g.repos||[g]).forEach(function(x){ if(!(x.unpushed>0 || x.dirty)) return;
+      var nm=x.repo?esc(x.repo)+': ':'';
+      if(x.unpushed>0) h+='<span class="chip">'+nm+x.unpushed+' unpushed</span>';
+      if(x.dirty) h+='<span class="chip">'+nm+'uncommitted changes</span>'; });
     h+='</div>';
   }
   if(prs.length){
@@ -5859,18 +5871,21 @@ function briefHtml(b){
       var st=p.review==='approved'?'<span class="okc">approved</span>'
         :p.review==='changes'?'<span class="badc">changes requested</span>'
         :p.state==='merged'?'<span class="okc">merged</span>'
+        :p.state==='closed'?'<span class="mutc">closed</span>'
         :p.state==='draft'?'<span class="mutc">draft</span>'
-        :(p.comments>0?'<span class="warnc">'+p.comments+' comment'+(p.comments>1?'s':'')+'</span>':'<span class="mutc">awaiting review</span>');
+        :p.comments>0?'<span class="warnc">'+p.comments+' comment'+(p.comments>1?'s':'')+'</span>'
+        :p.state==='open'?'<span class="mutc">awaiting review</span>':'';
       if(p.ci==='fail') st+=' <span class="badc">· CI ✗</span>'; else if(p.ci==='ok') st+=' <span class="okc">· CI ✓</span>';
-      h+='<tr><td>#</td><td><b>'+esc(p.key)+'</b>'+(p.title?'<div style="color:var(--mute);font-size:11px">'+esc(p.title)+'</div>':'')+'</td><td style="text-align:right;white-space:nowrap">'+st+'</td></tr>';
-      for(const c of (p.lastComments||[]).slice(0,2))
+      var lnk=p.url?'<a href="'+esc(p.url)+'" target="_blank" rel="noopener" style="color:inherit"><b>'+esc(p.key)+'</b></a>':'<b>'+esc(p.key)+'</b>';
+      h+='<tr><td>#</td><td>'+lnk+(p.title?'<div style="color:var(--mute);font-size:11px">'+esc(p.title)+'</div>':'')+'</td><td style="text-align:right;white-space:nowrap">'+st+'</td></tr>';
+      if(p.state==='open'||p.state==='draft') for(const c of (p.lastComments||[]).slice(0,2))
         h+='<tr><td></td><td colspan="2" style="border-top:0;padding-top:0"><div style="border-left:2px solid var(--line);padding:1px 8px;color:var(--mute);font-size:11px">'+(c.by?'<b style="color:var(--body)">'+esc(c.by)+':</b> ':'')+esc(c.body)+'</div></td></tr>';
     }
     h+='</table>';
   }
   var sigs=[];
   (sig.slack||[]).forEach(function(s){ sigs.push({i:'t', t:'Slack · '+esc(s.channel||'thread')+(s.from?' — '+esc(s.from):''), url:s.url}); });
-  (sig.jira||[]).forEach(function(j){ sigs.push({i:'n', t:'Jira · '+esc(j.key)+(j.status?' — '+esc(j.status):''), url:j.url}); });
+  (sig.jira||[]).forEach(function(j){ sigs.push({i:'n', t:'Jira · '+esc(j.key)+(j.title?' ('+esc(j.title)+')':'')+(j.status?' — '+esc(j.status):''), url:j.url}); });
   if(sigs.length){ h+='<div class="sig"><div class="st" style="font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);margin-bottom:4px">Signals · threads & mentions</div>';
     for(const s of sigs){ h+='<div class="si"><i class="'+s.i+'"></i><span>'+(s.url?'<a href="'+esc(s.url)+'" target="_blank" rel="noopener" style="color:inherit">'+s.t+'</a>':s.t)+'</span></div>'; }
     h+='</div>'; }
@@ -5885,7 +5900,10 @@ function briefHtml(b){
   if(acts.length){ h+='<div class="acts"><div class="at" style="font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--mute)">Actions — a click sends it to the session</div><div class="abtns">';
     for(const a of acts) h+='<button type="button"'+(acts[0]===a?' class="pri"':'')+' data-bsend="'+esc(a.text)+'" title="'+esc(a.text)+'">'+esc(a.label)+'</button>';
     h+='</div><div class="sent" id="rpbrfsent" hidden></div></div>'; }
-  if(!prs.length && !qs.length && !acts.length && !desc && !b.where) h+='<div class="bd mutc">nothing collected yet</div>';
+  if(!rows.length && !prs.length && !qs.length && !b.about && !b.status) h+='<div class="bd mutc">'+(b.building?'collecting…':'nothing collected yet')+'</div>';
+  if(!b.local) h+='<div class="bfoot"><button type="button" class="blog" data-blog="1" title="What was collected for this card, the prompt and the model\'s answer">🤖 '+
+    (b.model?esc(b.model):'template')+' · '+esc(ago(Math.floor((Date.now()-(b.narrativeAt||b.at))/1000)))+' · log</button>'+
+    '<button type="button" class="blog" data-bref="1" title="Collect again and rerun the model">↻</button></div>';
   return h+'</div>';
 }
 function briefSend(text, btn){
@@ -5907,7 +5925,13 @@ function briefSend(text, btn){
 }
 $('rpbody').addEventListener('click', function(e){
   var b=e.target.closest('[data-bsend]');
-  if(b) briefSend(b.getAttribute('data-bsend'), b);
+  if(b){ briefSend(b.getAttribute('data-bsend'), b); return; }
+  var p=PANES[ACTIVE];
+  if(e.target.closest('[data-blog]') && p && p.token){ openPanelAgent({brief:p.token}); return; }
+  var rf=e.target.closest('[data-bref]');
+  if(rf && p && p.token){ rf.disabled=true; rf.textContent='…';
+    fetch('brief/refresh',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({token:p.token})})
+      .then(function(){ briefMaybeLoad(true); }, function(){ briefMaybeLoad(true); }); }
 });
 // clicking "Thinking…" toggles the full thought text under the activity line
 document.addEventListener('click', function(e){
@@ -5963,11 +5987,14 @@ function rpAgentLine(d, a){
     '<span class="agdot'+(dot?' '+dot:'')+'" style="margin-top:0"></span><span class="t">🤖 Today agent · '+esc(t)+'</span>'+
     (src?'<span class="src">'+src+'</span>':'')+'</button>';
 }
-var PA={sel:null, timer:null, list:[], sig:''};
-function openPanelAgent(){
+var PA={sel:null, timer:null, list:[], sig:'', brief:null};
+// o.brief = a session token: that session's "Current task" card builds instead of the Today agent's runs
+function openPanelAgent(o){
   closeAgent();
+  PA.brief=(o&&o.brief)||null;
   AGV.panel=true; $('agv').classList.add('on','panel'); $('agback').textContent='← Back';
-  $('agvnm').textContent='🤖 Today agent'; $('agvd').textContent='collects calendar, Jira, Slack and mail for the right panel · read-only';
+  if(PA.brief){ $('agvnm').textContent='🤖 Current task card'; $('agvd').textContent='what was collected for this session, what went to the model and what it answered'; }
+  else { $('agvnm').textContent='🤖 Today agent'; $('agvd').textContent='collects calendar, Jira, Slack and mail for the right panel · read-only'; }
   $('agvdot').className='agdot';
   var b=$('agvbody'); b.innerHTML='<div class="prwrap"><div class="prl" id="prl"></div><div class="prf" id="prf"><div class="prn">loading…</div></div></div>';
   b.style.padding='0'; b.style.display='flex'; b.style.overflow='hidden';
@@ -5977,7 +6004,8 @@ function openPanelAgent(){
 }
 function paClose(){ $('agback').textContent='← Back to chat'; clearInterval(PA.timer); PA.timer=null; AGV.panel=false; var b=$('agvbody'); b.style.padding=''; b.style.display=''; b.style.overflow=''; $('agv').classList.remove('panel'); }
 function paTick(){
-  fetch('panel/runs').then(function(r){ return r.json(); }).then(function(o){
+  var bt=PA.brief;
+  fetch(bt?'brief/runs?id='+encodeURIComponent(bt):'panel/runs').then(function(r){ return r.json(); }).then(function(o){
     if(!AGV.panel) return;
     PA.list=o.runs||[]; if(!PA.sel && PA.list[0]) PA.sel=PA.list[0].id;
     var cur=PA.list.filter(function(x){ return x.status==='running'; })[0];
@@ -5985,13 +6013,14 @@ function paTick(){
     $('prl').innerHTML=PA.list.length ? PA.list.map(function(x){
       var st=x.status==='running'?'run':x.status==='failed'?'err':'';
       return '<div class="pri'+(x.id===PA.sel?' sel':'')+'" data-id="'+esc(x.id)+'"><span class="agdot '+st+'"></span><div><div class="nm">'+esc(hm(x.started))+' · '+esc(x.reason||'')+'</div>'+
-        '<div class="d">'+(x.status==='running'?(x.waiting?'waiting for connectors':'running · '+x.tools+' calls'):
+        '<div class="d">'+(bt?(x.status==='running'?'collecting…':(x.status==='failed'?'failed':(x.usedModel?esc(x.model||'model'):'no model run'))+' · '+(x.took!=null?x.took+'s':'')+(x.cost!=null?' · $'+Number(x.cost).toFixed(3):'')):
+          x.status==='running'?(x.waiting?'waiting for connectors':'running · '+x.tools+' calls'):
           (x.status==='failed'?'failed':'ok')+' · '+(x.took!=null?x.took+'s':'')+(x.cost!=null?' · $'+Number(x.cost).toFixed(3):'')+' · '+x.tools+' calls')+'</div></div></div>';
     }).join('') : '<div class="prn" style="padding:0 12px">No runs recorded yet. They appear after the next collection (↻ starts one).</div>';
     var sel=PA.list.filter(function(x){ return x.id===PA.sel; })[0]; if(!sel) return;
     var sig=sel.id+'|'+sel.status+'|'+sel.tools+'|'+(sel.waiting?1:0);
     if(sig===PA.sig) return; PA.sig=sig;
-    return fetch('panel/runs/'+encodeURIComponent(sel.id)).then(function(r){ return r.json(); }).then(function(r){ if(AGV.panel && PA.sel===r.id) paRender(r); });
+    return fetch(bt?'brief/runs/'+encodeURIComponent(bt)+'/'+encodeURIComponent(sel.id):'panel/runs/'+encodeURIComponent(sel.id)).then(function(r){ return r.json(); }).then(function(r){ if(AGV.panel && PA.sel===r.id) paRender(r); });
   }).catch(function(){});
 }
 function paRender(r){
@@ -5999,7 +6028,7 @@ function paRender(r){
   var st=r.status==='running'?'running…':r.status==='failed'?'failed':'ok';
   h+='<div class="prn">'+esc(new Date(r.started).toLocaleString())+' · '+esc(r.reason||'')+' · '+esc(st)+(r.took!=null?' · '+r.took+'s':'')+(r.cost!=null?' · $'+Number(r.cost).toFixed(4):'')+' · '+esc(r.model||'')+'</div>';
   if(r.connectors) h+='<div class="prchips">'+r.connectors.map(function(c){ return '<span class="'+(c.status==='connected'?'ok':c.status==='pending'?'':'bad')+'" title="'+esc(c.error||'')+'">'+(c.status==='connected'?'✓ ':'')+esc(c.name.replace(/^claude\.ai /,''))+' '+esc(c.status)+'</span>'; }).join('')+'</div>';
-  if(r.status!=='running' && r.answered) h+='<div class="prn">answered: '+esc(r.answered.join(', ')||'none')+'</div>';
+  if(r.status!=='running' && r.answered && !PA.brief) h+='<div class="prn">answered: '+esc(r.answered.join(', ')||'none')+'</div>';
   if(r.error) h+='<div class="prn err">'+esc(r.error)+'</div>';
   if(r.wire) h+='<div class="prn"><a href="#" data-wire="'+esc(r.wire)+'">What went to the model and back</a></div>';
   f.innerHTML=h;
@@ -6007,6 +6036,7 @@ function paRender(r){
   (r.events||[]).forEach(function(e){
     if(e.kind==='wait') f.appendChild(el('div','prn', esc(e.text)));
     else if(e.kind==='prompt'){ var d=el('details','pblk','<summary>prompt</summary><pre></pre>'); d.querySelector('pre').textContent=e.text; f.appendChild(d); }
+    else if(e.kind==='answer'){ var d2=el('details','pblk','<summary>the model\'s answer</summary><pre></pre>'); d2.querySelector('pre').textContent=e.text; f.appendChild(d2); }
     else if(e.kind==='text') f.appendChild(el('div','msg asst', md(e.text)));
     else if(e.kind==='tool'){
       var inp={}; try{ inp=JSON.parse(e.input); }catch(x){ inp={raw:e.input}; }
