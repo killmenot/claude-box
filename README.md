@@ -107,7 +107,8 @@ clipboard goes both ways.
 
 **Context strip**: under the session's header, the pull requests, Slack threads and Jira issues the
 session deals with: links in what you and Claude wrote (not in what tools returned, such as a Slack search), plus a task folder's issue and the PRs of its
-branches. A PR shows `#number`, its state as one letter (O open, D draft, M merged, C closed), CI, review and comments (repo and title on hover); a Slack thread its
+branches. A PR counts only if it is the session's business: you pasted it, the session opened it (`gh pr create`) or Claude kept
+coming back to it (3+ messages); one Claude cited once or twice as an example, say during a review, is left out (the Current task card follows the same rule). A PR shows `#number`, its state as one letter (O open, D draft, M merged, C closed), CI, review and comments (repo and title on hover); a Slack thread its
 channel and author; a Jira issue its status (Slack and Jira details come from the Today panel). One
 line while there is at most one of each, a line per kind once there are more. A click, or a click on
 such a link in the chat, opens it in the Browser tab (a PR or issue in its own tab of the session's

@@ -4,7 +4,8 @@
 // Found in three places:
 //   - links in the session's conversation: what the user wrote and what Claude wrote back (not what
 //     tools returned: a Slack search or a PR list brings dozens of links the session is not about),
-//     read once in full and then only what was appended;
+//     read once in full and then only what was appended; a PR Claude only cited in passing is left
+//     out (see relevant());
 //   - for a task folder (.task.json): its Jira issue, and the PRs of its worktrees' branches (gh);
 //   - facts: a PR's state, CI, review and comments from gh (cached for a few minutes); a Jira
 //     issue's status and a Slack thread's channel and author from the Today panel's snapshot.
@@ -46,23 +47,54 @@ function extract(text) {
 }
 
 // ---------- the transcript, read incrementally ----------
-const SCANS = new Map();           // file -> {size, rest, items: Map(key -> item)}
+const SCANS = new Map();           // file -> {size, rest, items: Map(key -> item), creating: Set(tool_use id)}
 // Only the conversation itself counts: the text of user and assistant turns. Tool results are left
 // out (a Slack search, a PR list or a page Claude read lists links the session is not about), and so
 // is what the harness injects (CLAUDE.md and memory as "attachment" lines, the raw request blobs,
-// skill instructions as meta turns): links there are examples or search hits, not this session's work.
+// skill instructions and subagent reports as meta turns): links there are examples or search hits.
+// One exception: the result of the session's own `gh pr create` (or a create_pull_request tool) is
+// the PR it opened.
+const CREATE_RE = /\bgh\s+pr\s+create\b/;
+const textOf = (blocks) => blocks.filter((b) => b && b.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n');
 function conversationText(line) {
   let o; try { o = JSON.parse(line); } catch (_) { return ''; }
   if (!o || (o.type !== 'user' && o.type !== 'assistant') || o.isMeta || !o.message) return '';
   const c = o.message.content;
-  if (typeof c === 'string') return c;
-  if (!Array.isArray(c)) return '';
-  return c.filter((b) => b && b.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n');
+  return typeof c === 'string' ? c : Array.isArray(c) ? textOf(c) : '';
+}
+// Each item keeps where it came up, for relevant(): `user` (the owner wrote it), `made` (the session
+// opened it), `said` (in how many of Claude's messages).
+function note(c, line) {
+  let o; try { o = JSON.parse(line); } catch (_) { return; }
+  if (!o || (o.type !== 'user' && o.type !== 'assistant') || o.isMeta || !o.message) return;
+  const blocks = Array.isArray(o.message.content) ? o.message.content : [];
+  const put = (text, mark) => {
+    for (const it of extract(text)) {
+      let x = c.items.get(it.key);
+      if (!x) { x = Object.assign(it, { user: false, made: false, said: 0 }); c.items.set(it.key, x); }
+      mark(x);
+    }
+  };
+  if (o.type === 'user') {
+    put(typeof o.message.content === 'string' ? o.message.content : textOf(blocks), (x) => { x.user = true; });
+    for (const b of blocks) {
+      if (!b || b.type !== 'tool_result' || !c.creating.has(b.tool_use_id)) continue;
+      c.creating.delete(b.tool_use_id);
+      const t = typeof b.content === 'string' ? b.content : Array.isArray(b.content) ? textOf(b.content) : '';
+      put(t, (x) => { if (x.kind === 'pr') x.made = true; });
+    }
+    return;
+  }
+  const mid = o.message.id || o.uuid || '';
+  put(textOf(blocks), (x) => { if (x.lastMsg !== mid) { x.said++; x.lastMsg = mid; } });
+  for (const b of blocks) {
+    if (b && b.type === 'tool_use' && b.id && (/create_pull_request/i.test(b.name || '') || CREATE_RE.test(String((b.input && b.input.command) || '')))) c.creating.add(b.id);
+  }
 }
 function scanFile(file) {
   let st; try { st = fs.statSync(file); } catch (_) { return []; }
   let c = SCANS.get(file);
-  if (!c || st.size < c.size) { c = { size: 0, rest: '', items: new Map() }; SCANS.set(file, c); }
+  if (!c || st.size < c.size) { c = { size: 0, rest: '', items: new Map(), creating: new Set() }; SCANS.set(file, c); }
   if (st.size > c.size) {
     const fd = fs.openSync(file, 'r');
     try {
@@ -75,15 +107,20 @@ function scanFile(file) {
         const whole = cut < 0 ? '' : text.slice(0, cut);
         c.rest = cut < 0 ? text : text.slice(cut + 1);
         for (const line of whole.split('\n')) {
-          if (!/https:\/\//.test(line)) continue;
-          for (const it of extract(conversationText(line))) if (!c.items.has(it.key)) c.items.set(it.key, it);
+          if (!/https:\/\/|gh\s+pr\s+create|create_pull_request/.test(line)) continue;
+          note(c, line);
         }
       }
     } finally { fs.closeSync(fd); }
     c.size = st.size;
   }
-  return [...c.items.values()];
+  return [...c.items.values()].filter((x) => x.user || x.made || x.said);
 }
+// Is a PR this session's business? Its task branch's PR, one the owner pasted, one the session
+// opened, or one Claude kept coming back to. A PR Claude cited once or twice as an example (a past
+// review comment, a recent merge) is not: a review or a search brings many of those.
+const SAID_MIN = 3;
+const relevant = (it) => it.kind !== 'pr' || !!(it.own || it.user || it.made || it.said >= SAID_MIN);
 
 // ---------- a task folder: its issue and its branches' PRs ----------
 function run(cmd, args, opts) {
@@ -167,7 +204,7 @@ function forSession(transcript, cwd) {
   }
   if (transcript) for (const it of scanFile(transcript)) add(Object.assign({}, it));
   const p = panel();
-  const out = [...items.values()].slice(0, MAX_ITEMS).map((it) => {
+  const out = [...items.values()].filter(relevant).slice(0, MAX_ITEMS).map((it) => {
     if (it.kind === 'pr') return Object.assign(it, prInfo(it.url) || {});
     if (it.kind === 'jira') {
       const j = (p.jira || []).find((x) => x && x.key === it.key);
@@ -181,4 +218,4 @@ function forSession(transcript, cwd) {
   return out.sort((a, b) => (b.own ? 1 : 0) - (a.own ? 1 : 0));
 }
 
-module.exports = { extract, scanFile, forSession, ciOf, prFacts };
+module.exports = { extract, scanFile, forSession, relevant, ciOf, prFacts };
