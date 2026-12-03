@@ -11,6 +11,9 @@
 // MCP instructions carry the labels). The single GRAFANA_URL + GRAFANA_SERVICE_ACCOUNT_TOKEN pair
 // still means the plain "grafana" server; GRAFANA_LABEL labels it.
 //
+// Settings > Grafana (GET /grafana in web-sidecar.js) lists them all with a live check: the box asks
+// each Grafana with its token; the page gets the label, server, URL and the outcome, never the token.
+//
 // The URL and the token stay in the environment: a seeded server is a shell that copies them into
 // GRAFANA_URL / GRAFANA_SERVICE_ACCOUNT_TOKEN when it starts, so ~/.claude.json holds only the
 // variable names (Claude Code does not expand ${VAR} in a user-scope server for us).
@@ -46,7 +49,8 @@ function instances(env = process.env) {
 // the plain "grafana" server of GRAFANA_URL, or null
 function single(env = process.env) {
   const url = oneLine(env.GRAFANA_URL);
-  return url ? { id: '', server: 'grafana', url, label: oneLine(env.GRAFANA_LABEL) || hostOf(url) } : null;
+  return url ? { id: '', server: 'grafana', url, label: oneLine(env.GRAFANA_LABEL) || hostOf(url),
+    urlVar: 'GRAFANA_URL', tokenVar: 'GRAFANA_SERVICE_ACCOUNT_TOKEN' } : null;
 }
 
 // the MCP server config of one instance, built from the "grafana" template of mcp.json
@@ -88,4 +92,39 @@ function instructions(env = process.env) {
     .join('\n');
 }
 
-module.exports = { instances, single, serverConfig, isSeeded, sync, instructions, MARK };
+// ---------- Settings > Grafana: is each one reachable with its token? ----------
+// The call is /api/user: it needs a real identity (the token's user or service account). A Grafana
+// with anonymous access answers most other APIs (/api/search, ...) for a wrong token too, as the
+// anonymous viewer, so they cannot tell a good token from a bad one.
+// ok: the token was accepted · auth: refused (401/403) · down: no answer or another error · notoken: the single GRAFANA_URL has no token. Checked results live CHECK_TTL.
+const CHECK_TTL = 60e3;
+const CHECKS = new Map();          // server -> {at, url, state, detail}
+async function check(inst, env = process.env, fetchFn = globalThis.fetch) {
+  const token = env[inst.tokenVar];
+  if (!token) return { state: 'notoken', detail: inst.tokenVar + ' is not set' };
+  const hit = CHECKS.get(inst.server);
+  if (hit && hit.url === inst.url && Date.now() - hit.at < CHECK_TTL) return { state: hit.state, detail: hit.detail };
+  let state, detail = '';
+  try {
+    const r = await fetchFn(inst.url.replace(/\/+$/, '') + '/api/user',
+      { headers: { Authorization: 'Bearer ' + token, Accept: 'application/json' }, signal: AbortSignal.timeout(6000), redirect: 'manual' });
+    state = r.status >= 200 && r.status < 300 ? 'ok' : r.status === 401 || r.status === 403 ? 'auth' : 'down';
+    if (state !== 'ok') detail = 'HTTP ' + r.status;
+  } catch (e) {
+    state = 'down';
+    detail = oneLine((e && e.cause && (e.cause.code || e.cause.message)) || (e && (e.name === 'TimeoutError' ? 'no answer in 6 s' : e.message)) || 'error');
+  }
+  CHECKS.set(inst.server, { at: Date.now(), url: inst.url, state, detail });
+  return { state, detail };
+}
+// GET /grafana: {instances: [{server, label, url, state, detail}], skipped: [{id, why}]} — no tokens
+async function status(env = process.env, fetchFn) {
+  const { list, skipped } = instances(env);
+  const all = [single(env)].filter(Boolean).concat(list);
+  const out = await Promise.all(all.map(async (i) => Object.assign(
+    { server: i.server, label: i.label, url: i.url }, await check(i, env, fetchFn))));
+  return { instances: out, skipped };
+}
+
+module.exports = { instances, single, serverConfig, isSeeded, sync, instructions, check, status, MARK,
+  _checks: CHECKS };

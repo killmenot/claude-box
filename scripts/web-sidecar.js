@@ -401,6 +401,13 @@ const handler = (req, res) => {
       });
       return;
     }
+    if (path === '/grafana' && req.method === 'GET') {
+      // Settings > Grafana: the box's Grafanas (GRAFANA_URL, GRAFANA_INSTANCES) with a live check;
+      // labels, servers and URLs only, never a token
+      require('./grafana-instances.js').status(process.env)
+        .then((o) => json(res, 200, o), (e) => json(res, 500, { error: String(e.message || e) }));
+      return;
+    }
     if (path === '/jira-auth') {
       // Drive `claude mcp login atlassian` for the onboarding step: start → {url}; paste the
       // redirected URL back in → the login completes; status → is the server connected now.

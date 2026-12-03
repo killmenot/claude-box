@@ -88,3 +88,33 @@ test('cb-mcp sends the instructions on initialize, and none when the box has no 
   const off = await init({});
   assert.strictEqual(off.instructions, undefined);
 });
+
+test('status (Settings > Grafana): each one checked with its token; the answer holds no token', async () => {
+  gi._checks.clear();
+  const calls = [];
+  const fake = async (url, o) => {
+    calls.push([url, o.headers.Authorization]);
+    if (url.includes('grafana-prod')) return { status: 200 };
+    if (url.includes('grafana-staging')) return { status: 401 };
+    throw Object.assign(new Error('fetch failed'), { cause: { code: 'ENOTFOUND' } });
+  };
+  const env = Object.assign({ GRAFANA_URL: 'https://old.example.com', GRAFANA_SERVICE_ACCOUNT_TOKEN: 'tok-old' }, ENV);
+  const o = await gi.status(env, fake);
+  assert.deepStrictEqual(o.instances.map((i) => [i.server, i.state, i.detail]), [
+    ['grafana', 'down', 'ENOTFOUND'],
+    ['grafana-prod', 'ok', ''],
+    ['grafana-staging-eu', 'auth', 'HTTP 401'],
+  ]);
+  assert.deepStrictEqual(o.instances[1], { server: 'grafana-prod', label: 'Production EU', url: 'https://grafana-prod.example.com', state: 'ok', detail: '' });
+  assert.ok(!JSON.stringify(o).includes('tok-'));
+  assert.deepStrictEqual(o.skipped.map((s) => s.id), ['bad_id', 'nourl']);
+  assert.deepStrictEqual(calls.find((c) => c[0].includes('grafana-staging')),
+    ['https://grafana-staging.example.com/api/user', 'Bearer tok-stg']);
+  // a minute's cache: no second round of requests
+  await gi.status(env, fake);
+  assert.strictEqual(calls.length, 3);
+  // the single GRAFANA_URL without a token is listed, not checked
+  const n = await gi.status({ GRAFANA_URL: 'https://g.example.com' }, fake);
+  assert.deepStrictEqual(n.instances.map((i) => i.state), ['notoken']);
+  assert.strictEqual(calls.length, 3);
+});
