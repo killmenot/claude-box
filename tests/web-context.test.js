@@ -77,3 +77,27 @@ test('a task folder adds its issue first; Jira and Slack facts come from the Tod
   assert.strictEqual(items[1].channelName, 'team-chat');
   assert.strictEqual(items[1].from, 'Alex');
 });
+
+test('only PRs the session is about: pasted by the owner, opened by it, or kept coming back to', () => {
+  const f = path.join(tmp, 'rel.jsonl');
+  const said = (id, text) => JSON.stringify({ type: 'assistant', message: { id, content: [{ type: 'text', text }] } });
+  fs.writeFileSync(f, [
+    '{"type":"user","message":{"content":"review https://github.com/acme/api/pull/10 please"}}',
+    // cited once as an example during a review: not this session's business
+    said('m1', 'the same remark was made in https://github.com/acme/api/pull/11 and https://github.com/acme/api/pull/12'),
+    // two blocks of one message count once
+    said('m2', 'see https://github.com/acme/api/pull/12'), said('m2', 'and https://github.com/acme/api/pull/12'),
+    // opened by the session: the result of its gh pr create
+    '{"type":"assistant","message":{"id":"m3","content":[{"type":"tool_use","id":"tu1","name":"Bash","input":{"command":"gh pr create --fill"}}]}}',
+    '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"tu1","content":"https://github.com/acme/api/pull/13\\n"}]}}',
+    // found by a search and then worked on
+    said('m4', 'https://github.com/acme/api/pull/14 is it'), said('m5', 'fixing https://github.com/acme/api/pull/14'), said('m6', 'done: https://github.com/acme/api/pull/14'),
+    // a Jira issue cited once still shows
+    said('m7', 'like https://acme.atlassian.net/browse/PROJ-9'),
+  ].join('\n') + '\n');
+  const keys = ctx.forSession(f, '').map((x) => x.key);
+  assert.deepStrictEqual(keys, ['acme/api#10', 'acme/api#13', 'acme/api#14', 'PROJ-9']);
+  const all = Object.fromEntries(ctx.scanFile(f).map((x) => [x.key, x]));
+  assert.strictEqual(all['acme/api#12'].said, 2);
+  assert.strictEqual(all['acme/api#13'].made, true);
+});

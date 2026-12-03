@@ -192,6 +192,16 @@ test('skills: no copyFile (breaks on virtiofs), exec bit kept, a broken half-cop
   assert.deepStrictEqual(fs.readdirSync(dst).filter((n) => n.includes('.tmp-')), []);
 });
 
+test('sidecar: bgModel is declared before the panel/inbox/brief inits that take it (TDZ guard)', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'web-sidecar.js'), 'utf8');
+  const decl = src.indexOf('const bgModel =');
+  assert.ok(decl > 0, 'bgModel is declared');
+  for (const init of ['panel.init(', 'inbox.init(', 'brief.init(']) {
+    const use = src.indexOf(init);
+    assert.ok(use > decl, init + ' must come after the bgModel declaration in the file (a const used earlier is a ReferenceError that silently disables the module)');
+  }
+});
+
 test('MCP urls: ${VAR} / ${VAR:-default} filled from the env (Claude Code takes them literally), keys stay out', () => {
   const { expandUrl } = require('../scripts/web-serve.js');
   delete process.env.CB_T_URL;

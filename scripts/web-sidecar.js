@@ -97,6 +97,19 @@ try { tasks = require(process.env.WEB_TASKS_MODULE || './web-tasks.js'); }
 catch (e) { console.error('tasks disabled:', e.message); }
 let wire = null;      // records what the background agents send to the model and get back (web-wire.js)
 try { wire = require(process.env.WEB_WIRE_MODULE || './web-wire.js'); } catch (e) { console.error('wire log disabled:', e.message); }
+let models = null;              // model providers (web-models.js)
+try { models = require(process.env.WEB_MODELS_MODULE || './web-models.js'); } catch (e) { console.error('models disabled:', e.message); }
+// the background runs' model (Today, Inbox, the brief): WEB_BG_MODEL, see web-models.js bgSelect;
+// null keeps them on the Claude account.
+// Declared BEFORE the panel/inbox/brief init blocks below: they take it as a dependency.
+const bgModel = () => {
+  if (!models || !models.bgSelect) return null;
+  const sel = models.bgSelect(process.env.WEB_BG_MODEL);
+  if (!sel) return null;
+  const base = Object.assign({}, process.env, { CLAUDE_WEB_CHAT: '1' });
+  delete base.WEB_TERMINAL_PASSWORD; delete base.NGROK_AUTHTOKEN;
+  return { model: sel.model, env: models.envFor(sel, base) };
+};
 let panel = null;     // the right-hand "Today" panel (GitHub + an MCP snapshot collected by a cheap agent)
 try { panel = require(process.env.WEB_PANEL_MODULE || './web-panel.js'); if (chat && chat.getSdk) panel.init({ getSdk: chat.getSdk, wire, bgModel }); }
 catch (e) { console.error('panel disabled:', e.message); }
@@ -111,7 +124,7 @@ try {
 let brief = null;     // the session brief for the right panel: task, PRs, signals, actions (web-brief.js)
 try {
   brief = require(process.env.WEB_BRIEF_MODULE || './web-brief.js');
-  if (chat && chat.getSdk) brief.init({ chat, registry, context, inbox, bgModel });
+  if (chat && chat.getSdk) brief.init({ chat, registry, context, inbox, bgModel, wire });
 } catch (e) { console.error('brief disabled:', e.message); }
 // small JSON request bodies only
 function readJson(req, limit, cb) {
@@ -174,21 +187,6 @@ let auth = webGuard.makeAuth({ user: USER, password: PW, store: authStore, cooki
 // ttyd always runs with its own random login (web-serve.js), so a page that reaches its loopback
 // port directly gets nowhere; the sidecar, which has already checked the user, swaps that login in.
 let TTYD_AUTH = '';
-let models = null;              // model providers (web-models.js)
-try { models = require(process.env.WEB_MODELS_MODULE || './web-models.js'); } catch (e) { console.error('models disabled:', e.message); }
-// the model + env for background runs (Today agent, Inbox triage, session brief): the box's
-// DEFAULT model from /models (e.g. the owner's glm/GLM-5.3-Flash), not the Claude account —
-// which can be blocked by a verification portal while the provider models keep working.
-// the background runs' model (Today, Inbox, the brief): WEB_BG_MODEL, see web-models.js bgSelect;
-// null keeps them on the Claude account
-const bgModel = () => {
-  if (!models || !models.bgSelect) return null;
-  const sel = models.bgSelect(process.env.WEB_BG_MODEL);
-  if (!sel) return null;
-  const base = Object.assign({}, process.env, { CLAUDE_WEB_CHAT: '1' });
-  delete base.WEB_TERMINAL_PASSWORD; delete base.NGROK_AUTHTOKEN;
-  return { model: sel.model, env: models.envFor(sel, base) };
-};
 let claudeLogin = null;         // the in-flight 'claude auth login' process (onboarding model step)
 let jiraLogin = null;           // the in-flight 'claude mcp login atlassian' process (onboarding Jira step)
 function ttydHeaders(h) {
@@ -268,8 +266,14 @@ const handler = (req, res) => {
       json(res, 200, { items });
       return;
     }
-    if (path === '/brief' || path === '/brief/act' || path === '/brief/refresh') {   // the session brief (web-brief.js)
+    if (path === '/brief' || path === '/brief/act' || path === '/brief/refresh' || path === '/brief/runs' || path.startsWith('/brief/runs/')) {   // the session brief (web-brief.js)
       if (!brief) { json(res, 503, { enabled: false, error: 'brief module not loaded' }); return; }
+      if (path === '/brief/runs') { json(res, 200, brief.runs(new URL(req.url, 'http://x').searchParams.get('id') || '')); return; }
+      if (path.startsWith('/brief/runs/')) {                         // /brief/runs/<token>/<run id>
+        const [tok, id] = path.slice('/brief/runs/'.length).split('/').map((x) => decodeURIComponent(x || ''));
+        const r = brief.run(tok, id); if (!r) { json(res, 404, { ok: false }); return; }
+        json(res, 200, r); return;
+      }
       if (path === '/brief') {
         const q = new URL(req.url, 'http://x').searchParams;
         const id = q.get('id') || '';

@@ -6,13 +6,16 @@ argument-hint: "[a topic to narrow it to, usually empty]"
 
 # Session resume
 
-The user wants the gist of this session at a glance: task, what was done, current state, what is
-needed from them next — a compact table, not prose. They type "resume" (or its Russian forms listed
-above) in ANY session and expect the same shape every time.
+The owner runs many sessions and switches between them. They type "resume" (or its Russian forms
+listed above) in ANY session to see in five seconds: what this session is about, where it stands,
+what is done and what comes next — in the same shape every time. Sessions differ: a ticket with
+PRs, a code review, a research question, a hunt through logs, a question from Slack, ops /
+monitoring, a plain conversation. Judge by the WHOLE session (its start, the owner's requests over
+time, the latest exchange), not by the last message.
 
 ## How to answer
 
-1. Scan THIS session's history above: the user's requests, your actions, tool results, commits,
+1. Scan THIS session's history above: the owner's requests, your actions, tool results, commits,
    test runs, deployments. Facts only — do not invent status.
 2. **If the session mentions a GitHub pull request** (a PR the session created, pushed to, or was
    asked to review), check its live state with gh — this is the one allowed "new command", it takes
@@ -23,12 +26,17 @@ above) in ANY session and expect the same shape every time.
    From it decide: **approved** · **changes requested** · **awaiting review** (open, no reviews) ·
    **merged** · **closed** · **draft**; CI from `statusCheckRollup` (green / failing / pending);
    count of unresolved comments; the topics of the comments (one short phrase each).
-3. Answer in the user's language — every label below too (they are shown in English here). Shape —
+3. Answer in the owner's language — every label below too (they are shown in English here). Shape —
    always the same:
 
-   - **One line**: `Task: <what this session is about, in a few words>`.
-   - **One line**: `Where we are: <the current state in one sentence>`.
-   - **If there is a PR** — a **PR block** right after the two lines, before the table:
+   - **Title line**: `**<what the session works on>**` — 3-9 words, like a good ticket title, with
+     the issue key if the session is about one (`PROJ-42: …`). Not the first sentence of the first
+     prompt. Then ` · <kind>`: task / review / research / logs / Slack / monitoring / chat.
+   - **Status line**: `Status: <2-4 words>` — the state of the session right now: "awaiting review",
+     "done, PR merged", "needs your answer", "cause found", "working: tests", "blocked".
+   - **About line**: `About: <1-2 short sentences>` — what the task / question is and why, for
+     someone who forgot it. For research / logs / Slack sessions: the question being answered.
+   - **If there is a PR** — a **PR block** right after these lines, before the table:
      ```
      **PR <owner/repo#number>** — <approved | not approved: N comments | awaiting review | merged | draft> · CI <✓|✗|…>
      <topic of comment 1> — <action needed / answered>
@@ -46,20 +54,23 @@ above) in ANY session and expect the same shape every time.
      | 🔄 | … | … |
      | ⚠️ | … | what is needed from the user |
      ```
-   - Status icons: ✅ done · 🔄 in progress · ⚠️ needs the user / blocked · ❌ failed or dropped ·
+   - Status icons: ✅ done · 🔄 in progress · ⚠️ needs the owner / blocked · ❌ failed or dropped ·
      ➡️ planned next. At most 2-3 rows may use ➡️ for next steps — the table ENDS with them.
+   - For research / logs / Slack sessions the ✅ rows are the **findings and answers** so far (one
+     short phrase each), not the steps taken.
    - Columns stay narrow (short phrases, no sentences), so the table fits a phone screen.
 4. **Signals, if the history mentions them** — Slack threads or Jira issues the session dealt with:
    one line each after the PR block (`Signals:`), only what was left open — "you were tagged in a
    thread, no reply yet", "a new comment in Jira". Nothing invented: only threads the session itself
    touched.
 5. **Nothing else.** No summary prose after or before, no "let me know if…" boilerplate. If the
-   user then asks to expand a row — answer normally.
+   owner then asks to expand a row — answer normally.
 
 ## Notes
 
-- The right-hand panel shows the same information as a live card (auto-collected); this skill is
-  the manual, on-demand version of that card — keep the shapes identical.
+- The right-hand panel shows the same information as a live card ("Current task", auto-collected
+  by scripts/web-brief.js, which also reads this skill's last answer); this skill is the manual,
+  on-demand version of that card — keep the shapes identical.
 - For an ops/monitoring session (periodic probes), summarize: what is watched, alarms since the
   last resume, current readings.
 - For a research session (no ticket, no PR): the table lists the findings instead of work items,

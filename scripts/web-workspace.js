@@ -79,29 +79,14 @@ function list() {
   return { root: ROOT, dirs: o.entries.filter((e) => e.dir), jobs: o.jobs };
 }
 
-// Folder sizes for the file list, in bytes: `du` per folder in the background, a few at a time,
-// each with a time limit (a huge tree gets null instead of holding the list up), cached for a while.
-const SIZE_TTL = 5 * 60000, SIZE_TIMEOUT = 20000, SIZE_PAR = 3;
-const SIZES = new Map();          // abs path -> {at, bytes} | {at, pending: Promise}
-function duOne(p) {
-  return new Promise((res) => execFile('du', ['-sk', '--', p], { timeout: SIZE_TIMEOUT, maxBuffer: 1 << 16 }, (e, out) => {
-    const kb = parseInt(String(out || '').split('\t')[0], 10);
-    // du exits 1 when some files are unreadable but still prints the total
-    res(Number.isFinite(kb) ? kb * 1024 : null);
-  }));
-}
+// Folder sizes for the file list: turned off. `du` over every folder of the workspace (repo copies
+// with node_modules hold hundreds of thousands of files) jammed Docker Desktop's file sharing with
+// the host, and with it the whole box. Every folder gets null (the list shows no size) until sizes
+// come back in a form that cannot do that.
 async function sizes(rel) {
   const dir = mustExist(abs(rel));
-  const dirs = fs.readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => path.join(dir, d.name));
-  const now = Date.now(), todo = dirs.filter((p) => { const c = SIZES.get(p); return !c || (!c.pending && now - c.at > SIZE_TTL); });
-  let i = 0;
-  const worker = async () => { while (i < todo.length) { const p = todo[i++]; const pending = duOne(p); SIZES.set(p, { at: now, pending });
-    SIZES.set(p, { at: Date.now(), bytes: await pending }); } };
-  await Promise.all(Array.from({ length: Math.min(SIZE_PAR, todo.length) }, worker));
-  await Promise.all(dirs.map((p) => SIZES.get(p) && SIZES.get(p).pending).filter(Boolean));
-  if (SIZES.size > 5000) SIZES.clear();
   const out = {};
-  for (const p of dirs) { const c = SIZES.get(p); out[path.basename(p)] = c ? (c.bytes != null ? c.bytes : null) : null; }
+  for (const d of fs.readdirSync(dir, { withFileTypes: true })) if (d.isDirectory()) out[d.name] = null;
   return out;
 }
 

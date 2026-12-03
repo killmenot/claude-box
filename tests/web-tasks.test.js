@@ -152,3 +152,16 @@ test('several repos are prepared at once and keep the picked order', async () =>
   assert.strictEqual(t.errors.length, 1); assert.match(t.errors[0], /^missing:/);
   for (const n of ['web', 'api']) assert.ok(tasks.isWorktree(path.join(t.path, n)), n);
 });
+
+test('Add repo input: base name, owner/name and URLs; an unknown bare name is refused', async () => {
+  assert.strictEqual(tasks.repoRef('api'), 'api');
+  assert.deepStrictEqual(tasks.repoRef(' acme/widgets '), { url: 'https://github.com/acme/widgets.git' });
+  assert.deepStrictEqual(tasks.repoRef('git@github.com:acme/widgets.git'), { url: 'git@github.com:acme/widgets' });
+  assert.deepStrictEqual(tasks.repoRef('https://github.com/acme/widgets'), { url: 'https://github.com/acme/widgets' });
+  assert.deepStrictEqual(tasks.repoRef({ url: 'x' }), { url: 'x' });
+  const t = await tasks.open({ title: 'add repo input', repos: [] });
+  await assert.rejects(tasks.addRepos(t.slug, ['no-such-repo']), /no base repo "no-such-repo": give owner\/name or a git URL/);
+  await assert.rejects(tasks.addRepos(t.slug, [{ url: 'file://' + remote }]), /unsupported git URL/);
+  const ok = await tasks.addRepos(t.slug, ['api']);
+  assert.deepStrictEqual(ok.repos.map((r) => r.name), ['api']);
+});
