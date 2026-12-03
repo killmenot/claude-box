@@ -4529,7 +4529,7 @@ function sessName(tok){ var s=BYTOK[tok]||ARCH_BY[tok]; return s?dispName(s):tok
 function hsize(n){ return n>=1073741824?(n/1073741824).toFixed(1)+' GB':n>=1048576?Math.round(n/1048576)+' MB':Math.max(1,Math.round(n/1024))+' KB'; }
 function lossText(o){
   var t='';
-  if(o.folder) t+='\n\nThe folder '+o.folder.replace(/^\/workspace\//,'')+' ('+hsize(o.size||0)+') is removed'+(o.kind==='task'?' (the task\'s branches stay in repos/).':'.');
+  if(o.folder) t+='\n\nThe folder '+o.folder.replace(/^\/workspace\//,'')+(o.size?' ('+hsize(o.size)+')':'')+' is removed'+(o.kind==='task'?' (the task\'s branches stay in repos/).':'.');
   else if(o.sharedWith && o.sharedWith.length) t+='\n\nIts folder is kept: other sessions work there too.';
   else t+='\n\nIt has no folder of its own to remove.';
   if(o.issues && o.issues.length) t+='\n\nNot saved anywhere else:\n• '+o.issues.join('\n• ');
@@ -4568,16 +4568,9 @@ var IC_GIT='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-wi
 var IC_FILE='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/></svg>';
 var IC_UP='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V6M6 11l6-6 6 6"/></svg>';
 // sessions in a folder (and its subfolders); for the workspace root only the ones started at the root itself
-// folder sizes come after the listing (du in the background, web-workspace.js sizes()); abs path -> bytes|null
+// folder sizes are turned off for now (web-workspace.js sizes()): folders show no size
 var FSIZES={};
 function entSize(d){ return d.dir?FSIZES[d.path]:d.size; }
-function loadSizes(){
-  var rel=FREL, root=WSDATA.path;
-  wsGet('workspace/sizes?p='+encodeURIComponent(rel)).then(function(o){
-    Object.keys(o||{}).forEach(function(n){ FSIZES[root+'/'+n]=o[n]; });
-    if(FREL===rel) renderDirs();
-  }).catch(function(){});
-}
 function sessCount(p){ var root=(p===WSDATA.root);
   return ROWS.filter(function(s){ return s.cwd===p || (!root && (s.cwd||'').indexOf(p+'/')===0); }).length; }
 function fjoin(a,b){ return a?a+'/'+b:b; }
@@ -4597,7 +4590,7 @@ function loadDirs(){
     WSDATA={root:o.root, rel:o.rel, path:o.path, entries:o.entries, jobs:o.jobs, dirs:o.entries.filter(function(e){ return e.dir; })};
     $('wsroot').textContent=o.root||'';
     Object.keys(FSEL).forEach(function(k){ if(!o.entries.some(function(e){ return fjoin(FREL,e.name)===k; })) delete FSEL[k]; });
-    renderDirs(); renderJobs(); loadSizes();
+    renderDirs(); renderJobs();
   }).catch(function(e){
     if(rel!==FREL) return;
     if(FREL){ FREL=fparent(FREL); syncUrl(); return loadDirs(); }       // the folder is gone: go up
@@ -4685,7 +4678,7 @@ function rowHtml(d){
   return '<div class="frow '+(d.dir?'dir':'file')+(tk?' task':'')+(FSEL[rel]?' sel':'')+(cut?' cut':'')+'" draggable="true" data-rel="'+esc(rel)+'" data-path="'+esc(d.path)+'">'+
     '<span class="ic"><input type="checkbox" class="fck"'+(FSEL[rel]?' checked':'')+' tabindex="-1">'+(d.dir?(g?IC_GIT:IC_FOLDER):IC_FILE)+'</span>'+
     '<span class="nm"><span class="nmt"><b>'+title+'</b>'+(sub?'<small>'+sub+'</small>':'')+'</span>'+sessBtn(ss)+'</span>'+
-    '<span class="ss"'+(d.dir&&n?' title="'+n+' session'+(n>1?'s':'')+'"':'')+'>'+(d.dir?(FSIZES[d.path]===undefined?'…':fmtBytes(FSIZES[d.path])):fmtBytes(d.size))+'</span>'+
+    '<span class="ss"'+(d.dir&&n?' title="'+n+' session'+(n>1?'s':'')+'"':'')+'>'+(d.dir?(FSIZES[d.path]==null?'':fmtBytes(FSIZES[d.path])):fmtBytes(d.size))+'</span>'+
     '<span class="wh">'+(d.mtime?fmt(Math.floor(d.mtime/1000)):'')+'</span>'+
     (d.dir?'<button class="btn go" type="button" data-act="start">Start session</button>':'<span></span>')+
     '<button class="more" type="button" data-act="menu" title="More">⋯</button></div>';

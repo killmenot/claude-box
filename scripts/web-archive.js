@@ -40,10 +40,9 @@ function folderOf(cwd) {
 function sharedWith(rec, f, all) {
   return all.filter((r) => r.token !== rec.token && !r.archived && r.cwd && (r.cwd === f.dir || r.cwd.startsWith(f.dir + path.sep)));
 }
-async function sizeOf(dir) {
-  const out = await run('du', ['-sk', dir]);
-  return out ? parseInt(out, 10) * 1024 : 0;
-}
+// Folder sizes are turned off: `du` over big task folders jammed Docker Desktop's file sharing
+// (see sizes() in web-workspace.js). 0 shows as "—" in Storage.
+async function sizeOf() { return 0; }
 // git repos in the folder (the folder itself or one level down)
 function reposIn(dir) {
   const out = [];
