@@ -1,0 +1,199 @@
+'use strict';
+// The PR tab's server module (scripts/web-prs.js): cached PR views assembled from gh.
+// All gh traffic goes through an injected `run`, so no test talks to GitHub.
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const NOW = 1796400000000;
+const URL_ = 'https://github.com/acme/checkout/pull/148';
+
+// a minimal `gh pr view --json ...` response for the fake PR
+const PRV = {
+  url: URL_, number: 148,
+  title: 'Add idempotency keys to payment retries',
+  state: 'OPEN', isDraft: true,
+  author: { login: 'dev-anna' },
+  baseRefName: 'main', headRefName: 'feat/idempotency-retry',
+  commits: [{ oid: 'a' }, { oid: 'b' }, { oid: 'c' }, { oid: 'd' }],
+  labels: [{ name: 'payments' }, { name: 'backend' }],
+  body: 'Payment retries could double-charge on timeouts.',
+  updatedAt: '2026-12-04T10:00:00Z',
+  reviewDecision: 'REVIEW_REQUIRED',
+  reviews: [{ author: { login: 'max' }, state: 'CHANGES_REQUESTED', body: '' }],
+  reviewRequests: [{ login: 'max' }],
+  mergeStateStatus: 'CONFLICTING',
+  statusCheckRollup: [
+    { name: 'build', status: 'COMPLETED', conclusion: 'SUCCESS' },
+    { name: 'unit', status: 'COMPLETED', conclusion: 'SUCCESS' },
+    { name: 'e2e', status: 'COMPLETED', conclusion: 'FAILURE' },
+  ],
+};
+
+// a minimal GraphQL reviewThreads response: one resolved thread with 2 comments, one open
+const GQL = { data: { repository: { pullRequest: { reviewThreads: { nodes: [
+  { isResolved: true, isOutdated: false, path: 'tests/retry.test.ts', line: 12,
+    comments: { nodes: [
+      { author: { login: 'max' }, body: 'Cover the NX-collision case too?', createdAt: '2026-12-03T15:00:00Z' },
+      { author: { login: 'dev-anna' }, body: 'Added in 7f21c', createdAt: '2026-12-03T16:00:00Z' },
+    ] } },
+  { isResolved: false, isOutdated: true, path: 'src/payments/retry.ts', line: null,
+    comments: { nodes: [
+      { author: { login: 'max' }, body: 'Can we cap retries at 3 here?', createdAt: '2026-12-04T09:00:00Z' },
+    ] } },
+] } } } } };
+
+// a gh runner stub: answers `gh pr view` and `gh api graphql`, counts every call.
+// `hold: 'view'|'graphql'` parks that one call on a promise the test resolves via holdRes.
+function fakeRun(over) {
+  const st = { calls: 0, hold: null, holdRes: null };
+  st.run = (cmd, args) => {
+    st.calls++;
+    const isView = args[0] === 'pr' && args[1] === 'view', isGql = args.includes('graphql');
+    if (st.hold && ((st.hold === 'view' && isView) || (st.hold === 'graphql' && isGql))) {
+      return new Promise((res) => { st.holdRes = res; });
+    }
+    if (over && over.reject) return Promise.reject(new Error('gh failed'));
+    if (isGql) return Promise.resolve(JSON.stringify(GQL));
+    if (isView) return Promise.resolve(JSON.stringify((over && over.prv) || PRV));
+    return Promise.reject(new Error('unexpected gh call: ' + args.join(' ')));
+  };
+  return st;
+}
+
+function fresh(st, over) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cb-prs-'));
+  const prs = require('../scripts/web-prs.js');
+  prs.init(Object.assign({ run: st.run, now: () => NOW, dir }, over || {}));
+  return { prs, dir, clean: () => fs.rmSync(dir, { recursive: true, force: true }) };
+}
+const cacheFile = (dir) => path.join(dir, 'acme--checkout#148.json');
+
+test('mapChecks: rollup entries become {name,state,conclusion}, pending stays pending', () => {
+  const { mapChecks } = require('../scripts/web-prs.js');
+  assert.deepStrictEqual(mapChecks([]), []);
+  const out = mapChecks([{ conclusion: 'SUCCESS' }, { conclusion: 'FAILURE' }, { status: 'PENDING' }]);
+  assert.strictEqual(out.length, 3);
+  assert.strictEqual(out[1].conclusion, 'FAILURE');
+  assert.strictEqual(out[2].state, 'pending');
+  const named = mapChecks(PRV.statusCheckRollup);
+  assert.strictEqual(named.length, 3);
+  assert.strictEqual(named[0].name, 'build');
+  assert.strictEqual(named[2].state, 'done');
+});
+
+test('mapThreads: resolved flag, line null becomes 0, comments keep {by,body,at}', () => {
+  const { mapThreads } = require('../scripts/web-prs.js');
+  const out = mapThreads(GQL.data.repository.pullRequest.reviewThreads.nodes);
+  assert.strictEqual(out.length, 2);
+  assert.strictEqual(out[0].resolved, true);
+  assert.strictEqual(out[0].comments.length, 2);
+  assert.deepStrictEqual(out[0].comments[0], { by: 'max', body: 'Cover the NX-collision case too?', at: '2026-12-03T15:00:00Z' });
+  assert.strictEqual(out[1].resolved, false);
+  assert.strictEqual(out[1].line, 0);
+  assert.strictEqual(out[1].outdated, true);
+});
+
+test('view: a miss kicks the background fetch; the next call returns the assembled data', async () => {
+  const st = fakeRun();
+  const { prs, dir, clean } = fresh(st);
+  try {
+    const r1 = prs.view(URL_);
+    assert.strictEqual(r1.fresh, false);
+    assert.strictEqual(r1.error, 'no data yet');
+    assert.ok(r1.when, 'the miss exposes the pending refresh');
+    await r1.when;
+    const r2 = prs.view(URL_);
+    assert.strictEqual(r2.fresh, true);
+    assert.strictEqual(r2.data.title, 'Add idempotency keys to payment retries');
+    assert.strictEqual(r2.data.state, 'draft');
+    assert.strictEqual(r2.data.checks.length, 3);
+    assert.strictEqual(r2.data.threads.length, 2);
+    assert.strictEqual(r2.data.owner, 'acme');
+    assert.strictEqual(r2.data.repo, 'checkout');
+    assert.strictEqual(r2.data.number, 148);
+    assert.strictEqual(r2.data.author, 'dev-anna');
+    assert.strictEqual(r2.data.mergeable, 'CONFLICTING');
+    assert.deepStrictEqual(r2.data.reviewers, [{ login: 'max', state: 'changes' }]);
+    assert.strictEqual(r2.data.commits, 4);
+    assert.ok(fs.existsSync(cacheFile(dir)), 'the cache file exists for the next call');
+  } finally { clean(); }
+});
+
+test('view: state maps MERGED and CLOSED to merged/closed, draft wins on OPEN', async () => {
+  const st = fakeRun({ prv: Object.assign({}, PRV, { state: 'MERGED', isDraft: false }) });
+  const { prs, dir, clean } = fresh(st);
+  try {
+    const merged = await prs.view(URL_, { refresh: true });
+    assert.strictEqual(merged.data.state, 'merged');
+    const st2 = fakeRun({ prv: Object.assign({}, PRV, { state: 'CLOSED', isDraft: false }) });
+    prs.init({ run: st2.run, now: () => NOW, dir });
+    const closed = await prs.view(URL_, { refresh: true });
+    assert.strictEqual(closed.data.state, 'closed');
+  } finally { clean(); }
+});
+
+test('view: two calls in the same tick dedupe into one fetch batch (2 gh calls, not 4)', async () => {
+  const st = fakeRun();
+  const { prs, clean } = fresh(st);
+  try {
+    const a = prs.view(URL_);
+    const b = prs.view(URL_);
+    await a.when; await b.when;
+    const r = prs.view(URL_);
+    assert.strictEqual(r.fresh, true);
+    assert.strictEqual(st.calls, 2, 'one gh pr view + one graphql, shared by both callers');
+  } finally { clean(); }
+});
+
+test('view: expired cache is served at once (fresh:false) while one refresh runs', async () => {
+  const st = fakeRun();
+  const { prs, dir, clean } = fresh(st);
+  try {
+    const warm = await prs.view(URL_, { refresh: true });
+    assert.strictEqual(warm.fresh, true);
+    st.hold = 'graphql';                                     // park the next graphql call
+    const f = JSON.parse(fs.readFileSync(cacheFile(dir), 'utf8'));
+    f.at = NOW - 120000;                                     // age the cached entry itself
+    fs.writeFileSync(cacheFile(dir), JSON.stringify(f));
+    prs.init({ run: st.run, now: () => NOW, dir });          // drop the in-memory entry: reload from disk
+    const r = prs.view(URL_);
+    assert.strictEqual(r.fresh, false);
+    assert.strictEqual(r.data.title, warm.data.title, 'stale data comes back at once');
+    assert.ok(r.when, 'a background refresh is in flight');
+    assert.strictEqual(st.calls, 4, 'exactly one extra batch started (2 + 2), no stampede');
+    st.hold = null;
+    st.holdRes(JSON.stringify(GQL));
+    await r.when;
+    assert.strictEqual(prs.view(URL_).fresh, true);
+    assert.strictEqual(st.calls, 4);
+  } finally { clean(); }
+});
+
+test('view: refresh:true ignores the TTL and returns the new data', async () => {
+  const st = fakeRun({ prv: Object.assign({}, PRV, { title: 'Renamed PR' }) });
+  const { prs, dir, clean } = fresh(st);
+  try {
+    await prs.view(URL_, { refresh: true });
+    const st2 = fakeRun({ prv: Object.assign({}, PRV, { title: 'Renamed PR' }) });
+    prs.init({ run: st2.run, now: () => NOW, dir });          // same dir: warm cache on disk
+    const r = await prs.view(URL_, { refresh: true });
+    assert.strictEqual(r.fresh, true);
+    assert.strictEqual(r.data.title, 'Renamed PR');
+  } finally { clean(); }
+});
+
+test('view: a failing gh run resolves {error}, does not throw, leaves the cache empty', async () => {
+  const st = fakeRun({ reject: true });
+  const { prs, dir, clean } = fresh(st);
+  try {
+    const r = await prs.view(URL_, { refresh: true });
+    assert.strictEqual(r.error, 'gh failed');
+    assert.ok(!fs.existsSync(cacheFile(dir)), 'nothing cached on failure');
+    const again = prs.view(URL_);
+    assert.strictEqual(again.error, 'no data yet', 'the failed entry is not stuck as busy');
+    await again.when.catch(() => {});                        // the retry rejects too; nothing hangs
+  } finally { clean(); }
+});
