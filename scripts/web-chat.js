@@ -372,7 +372,8 @@ class Chat {
       for await (const m of this.q) this.onMessage(m);
     } catch (e) {
       log(this.name, 'query failed:', e && e.message);
-      this.emit({ ev: 'error', text: String((e && e.message) || e) });
+      const text = String((e && e.message) || e);
+      this.emit({ ev: 'error', text, hint: worktreeHint(text) || undefined });
     }
     this.q = null; this.input = null; this.turn = [];
     if (this.wire) { this.wire.finish({ cid: this.cid, token: this.token }); this.wire = null; }
@@ -1073,6 +1074,38 @@ function launchDir(cid, cwd) {
   return cwd;
 }
 
+// A session that ran EnterWorktree is bound to that worktree, and Claude Code re-checks it on every
+// resume: a missing folder it handles itself (continues without isolation), but a folder git no
+// longer recognises aborts the resume, and every retry fails the same way. The usual cause is a
+// worktree removed by git OUTSIDE the box (on the host /workspace/... does not exist, so
+// `git worktree remove` drops only git's record and leaves the folder). Given the error text, this
+// looks at the folder and says what to do; null when the error is about something else.
+const shq = (s) => "'" + String(s).replace(/'/g, "'\\''") + "'";
+function worktreeHint(text) {
+  const m = /(?:could not verify|cannot resume into) worktree (\/\S+?)[.:,;]?(?:\s|$)/.exec(String(text || ''));
+  if (!m) return null;
+  const wt = m[1];
+  if (!fs.existsSync(wt)) return null;
+  let gitdir = '';
+  try { gitdir = (/^gitdir:\s*(.+)$/m.exec(fs.readFileSync(path.join(wt, '.git'), 'utf8')) || [])[1] || ''; } catch (_) {}
+  gitdir = gitdir.trim();
+  if (gitdir && !fs.existsSync(path.resolve(wt, gitdir))) {
+    return {
+      text: 'This session runs in the git worktree ' + wt + '. The folder is still there, but git no longer knows it ('
+        + gitdir + ' is gone): the worktree was most likely removed with git outside the box, which deletes only git\'s record. '
+        + 'Retrying will fail the same way, and so would a fork. If its work is merged or no longer needed, delete the folder '
+        + 'and send the message again: the session then continues in the folder it started from, without the worktree.',
+      cmd: 'rm -rf ' + shq(wt),
+    };
+  }
+  return {
+    text: 'This session runs in the git worktree ' + wt + ', and Claude Code could not check it with git. '
+      + 'See what git says in the box; if it cannot open the worktree, repair it or delete the folder '
+      + '(the session then continues in the folder it started from, without the worktree), then send the message again.',
+    cmd: 'git -C ' + shq(wt) + ' status',
+  };
+}
+
 async function chatFor(msg) {
   if (msg.token) {
     const rec = await registry.get(msg.token);
@@ -1536,5 +1569,5 @@ function forkFrom(chat, uuid) {
   return { cid: newId, name };
 }
 
-module.exports = { Chat, ctxView, usageView, savedSession, launchDir, sessionTitles, tailPage, forkFrom, runInShell, agentUsage, agentFacts, handleUpgrade, decorate, dirs, stopByToken, info, rename, apiNew, apiStatus, getSdk,
+module.exports = { Chat, ctxView, usageView, savedSession, launchDir, worktreeHint, sessionTitles, tailPage, forkFrom, runInShell, agentUsage, agentFacts, handleUpgrade, decorate, dirs, stopByToken, info, rename, apiNew, apiStatus, getSdk,
   pendingPerms, answerPerm, sendTo, transcriptPath };

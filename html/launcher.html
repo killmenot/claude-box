@@ -916,6 +916,8 @@
   .note.older:hover{color:var(--body)}
   .note.err{color:var(--err)}
   .note pre{text-align:left}
+  .note .fix{max-width:640px;margin:0 auto;text-align:left;color:var(--body)}
+  .note .fix pre{margin:6px 0 0;user-select:all}
   .thinking{color:var(--mute);font-size:13.5px;margin:8px 0;font-style:italic;white-space:pre-wrap}
 
   .composer{padding:0 24px 18px;background:linear-gradient(transparent,var(--panel) 18px)}
@@ -4200,7 +4202,12 @@ function onEvent(p, o){
     case 'stats': statsIn(p,o); break;
     case 'perm': renderPerm(p,o); before(p); scrollEnd(p); break;
     case 'perm_done': if(p.perms[o.id]){ p.perms[o.id].remove(); delete p.perms[o.id]; } break;
-    case 'error': note(p, esc(o.text), true); if(p.state==='starting') setState(p,'stopped'); break;
+    case 'error':
+      note(p, esc(o.text), true);
+      // what to do about it, when the server recognised the error (e.g. a broken worktree on resume)
+      if(o.hint && o.hint.text) note(p, '<div class="fix">'+esc(o.hint.text)+(o.hint.cmd?'<pre>'+esc(o.hint.cmd)+'</pre>':'')+'</div>');
+      if(p.state==='starting') setState(p,'stopped');
+      break;
     case 'released':
       if(p.switching==='console'){ p.switching=null; p.mode='console'; activate(p.key); }
       break;
