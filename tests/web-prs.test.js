@@ -314,3 +314,19 @@ test('route: a gh failure on refresh answers 502, a plain miss answers 200', asy
     assert.strictEqual(JSON.parse(miss.body).error, 'no data yet', 'the tab re-polls a miss');
   } finally { f2.clean(); }
 });
+
+// ---------- Task 3: the sidecar mounts the routes ----------
+// Source assertions, the web-serve TDZ-guard way: the wiring itself only runs in the box.
+test('sidecar: prs is required, init()ed in a try/catch, and routed before the /pr/view paths', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'web-sidecar.js'), 'utf8');
+  const req = src.indexOf("require(process.env.WEB_PRS_MODULE || './web-prs.js')");
+  assert.ok(req > 0, 'web-prs.js is required via WEB_PRS_MODULE');
+  const init = src.indexOf('prs.init(');
+  assert.ok(init > req, 'prs.init() right after the require');
+  const block = src.slice(src.lastIndexOf('let prs', req), req + 200);
+  assert.match(block, /try \{[\s\S]*\}\s*catch \(e\) \{ console\.error\('prs disabled:', e\.message\); \}/, 'the init is wrapped in try/catch logging "prs disabled:"');
+  const route = src.indexOf("path === '/pr/view'");
+  assert.ok(route > init, 'the /pr/view routes come after the init (the bgModel TDZ rule)');
+  assert.match(src.slice(route, route + 220), /if \(!prs\) \{ json\(res, 503, \{ enabled: false, error: 'prs module not loaded' \}\); return; \}/, 'a missing module answers 503');
+  assert.match(src.slice(route, route + 320), /prs\.route\(path, req, res\); return;/, 'the routes delegate to prs.route');
+});

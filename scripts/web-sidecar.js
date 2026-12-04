@@ -127,6 +127,9 @@ try {
   brief = require(process.env.WEB_BRIEF_MODULE || './web-brief.js');
   if (chat && chat.getSdk) brief.init({ chat, registry, context, inbox, bgModel, wire });
 } catch (e) { console.error('brief disabled:', e.message); }
+let prs = null;       // the session's PR tab: cached gh-backed PR views (web-prs.js)
+try { prs = require(process.env.WEB_PRS_MODULE || './web-prs.js'); prs.init(); }
+catch (e) { console.error('prs disabled:', e.message); }
 // small JSON request bodies only
 function readJson(req, limit, cb) {
   let body = '', big = false;
@@ -266,6 +269,10 @@ const handler = (req, res) => {
       try { items = context.forSession(file, cwd); } catch (e) { console.error('context:', e.message); }
       json(res, 200, { items });
       return;
+    }
+    if (path === '/pr/view' || path === '/pr/view/files') {   // the PR tab (web-prs.js)
+      if (!prs) { json(res, 503, { enabled: false, error: 'prs module not loaded' }); return; }
+      prs.route(path, req, res); return;
     }
     if (path === '/brief' || path === '/brief/act' || path === '/brief/refresh' || path === '/brief/runs' || path.startsWith('/brief/runs/')) {   // the session brief (web-brief.js)
       if (!brief) { json(res, 503, { enabled: false, error: 'brief module not loaded' }); return; }
