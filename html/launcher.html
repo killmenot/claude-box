@@ -298,6 +298,54 @@
   .bpill button{border:0;background:var(--iris);color:#fff;font:600 12px var(--sans);padding:4px 10px;border-radius:999px;cursor:pointer}
   #views .chat{position:absolute;inset:0;display:none;flex-direction:column}
   #views .chat.on{display:flex}
+  /* the PR tab: chips, the card, review threads and file diffs (data from web-prs.js) */
+  #prv{position:absolute;inset:0;display:none;overflow:auto;padding:18px 22px 40px}
+  #prv.on{display:block}
+  #prv .prchips{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
+  #prv .pchip{display:inline-flex;align-items:center;gap:6px;max-width:340px;background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:7px 12px;font:500 12.5px var(--sans);color:var(--slate);cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #prv .pchip:hover{border-color:var(--focus)}
+  #prv .pchip.on{border-color:var(--iris);color:var(--ink)}
+  #prv .prempty,#prv .prhint,#prv .prload{color:var(--mute);font:14px var(--sans);padding:28px 0;text-align:center}
+  #prv .pcard{background:var(--panel);border:1px solid var(--line);border-radius:11px;margin-bottom:4px}
+  #prv .pchead{display:flex;align-items:center;gap:9px;padding:11px 14px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+  #prv .pcttl{font:600 14.5px var(--sans);color:var(--ink)}
+  #prv .pcmeta{margin-left:auto;color:var(--mute);font:12px var(--sans)}
+  #prv .pcmeta .mo{font-family:var(--mono)}
+  #prv .pcbody{padding:12px 14px}
+  #prv .pills{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 10px}
+  #prv .pill{font:600 11.5px var(--sans);border-radius:12px;padding:2px 9px;background:var(--hover);color:var(--slate);white-space:nowrap}
+  #prv .pill.bad{background:var(--bad-bg);color:var(--bad)}
+  #prv .pill.ok{background:var(--add);color:var(--addt)}
+  #prv .pill.warn{background:var(--warn-bg);color:var(--needs)}
+  #prv .pill.tint{background:var(--tint);color:var(--iris-d)}
+  #prv .pdesc{color:var(--body);font:13.5px/1.5 var(--sans);white-space:pre-wrap}
+  #prv .conflict{border:1px solid var(--bad);background:var(--bad-bg);color:var(--bad);border-radius:9px;padding:9px 12px;font:13px var(--sans);margin:0 0 12px}
+  #prv .sec{font:600 13.5px var(--sans);color:var(--ink);margin:16px 0 8px;display:flex;gap:8px;align-items:center}
+  #prv .thr{border:1px solid var(--line);border-radius:9px;margin:0 0 10px;overflow:hidden;background:var(--panel)}
+  #prv .thr.res{opacity:.72}
+  #prv .thrhead{display:flex;align-items:center;gap:8px;padding:8px 12px;background:var(--hover);font:12.5px var(--sans);color:var(--slate);flex-wrap:wrap}
+  #prv .topen{color:var(--needs);font-weight:600}
+  #prv .tres{color:var(--ok);font-weight:600}
+  #prv .thrc{padding:10px 12px;border-top:1px solid var(--line);font:13px var(--sans);color:var(--body)}
+  #prv .thrc b{color:var(--ink)}
+  #prv .fa{border:1px solid var(--line);border-radius:9px;margin:0 0 8px;overflow:hidden;background:var(--panel)}
+  #prv .fah{display:flex;align-items:center;gap:9px;padding:9px 12px;cursor:pointer;font:12.5px var(--mono);color:var(--body)}
+  #prv .fah:hover{background:var(--hover)}
+  #prv .fah .car{color:var(--mute)}
+  #prv .fa.open .fah .car{transform:rotate(90deg)}
+  #prv .fa .fstat{margin-left:auto;font:11px var(--mono);white-space:nowrap}
+  #prv .fa .pvw{display:flex;gap:4px;align-items:center;margin-left:8px;font:11.5px var(--sans);color:var(--slate);cursor:pointer}
+  #prv .fa .fb{display:none;border-top:1px solid var(--line);padding:8px;overflow-x:auto}
+  #prv .fa.open .fb{display:block}
+  #prv .diff{font:12px/1.55 var(--mono);border:1px solid var(--line);border-radius:7px;overflow:hidden}
+  #prv .dl{display:flex;white-space:pre}
+  #prv .dl .no{width:44px;flex:none;text-align:right;padding:0 8px 0 0;color:var(--mute);user-select:none;background:var(--codebg)}
+  #prv .dl .tx{padding:0 10px;flex:1;overflow-x:auto;color:var(--body)}
+  #prv .dl.add .tx{background:var(--add);color:var(--addt)}
+  #prv .dl.del .tx{background:var(--del);color:var(--delt)}
+  #prv .dl.hunk .tx{background:var(--hover);color:var(--slate)}
+  #prv .pfoot{display:flex;gap:10px;margin-top:14px}
+
   #fmhost{position:absolute;inset:0;overflow:auto;padding:24px;display:none}
   #fmhost.on{display:block}
   #fmhost .inner{max-width:980px;margin:0 auto}
@@ -1277,13 +1325,14 @@
   <div id="topbar">
     <button id="menubtn" class="iconbtn" type="button" title="Sessions" aria-label="Sessions">☰</button>
     <span id="ttl"></span>
-    <div class="seg hidden" id="modeseg"><button type="button" data-m="chat">Chat</button><button type="button" data-m="console">Console</button><button type="button" data-m="term" title="A shell (bash) in this session's folder">Terminal</button><button type="button" data-m="files" title="Files in this session's folder">Files</button><button type="button" data-m="code" class="hidden" title="VS Code in this session's folder">VS Code</button><button type="button" data-m="web" class="hidden" title="The box's own browser (Chromium), shared by all sessions; Claude can use it too">Browser</button></div>
+    <div class="seg hidden" id="modeseg"><button type="button" data-m="chat">Chat</button><button type="button" data-m="console">Console</button><button type="button" data-m="term" title="A shell (bash) in this session's folder">Terminal</button><button type="button" data-m="files" title="Files in this session's folder">Files</button><button type="button" data-m="pr" title="Pull requests of this session">PR</button><button type="button" data-m="code" class="hidden" title="VS Code in this session's folder">VS Code</button><button type="button" data-m="web" class="hidden" title="The box's own browser (Chromium), shared by all sessions; Claude can use it too">Browser</button></div>
     <a id="popout" class="iconbtn hidden" target="_blank" rel="noopener" title="Open the console in a new browser tab" aria-label="Open the console in a new browser tab">↗</a>
     <button id="rpbtn" class="iconbtn" type="button" title="Today: meetings, tasks, PRs, Slack" aria-label="Today panel">◧</button>
   </div>
   <div id="ctxbar" class="hidden" aria-label="This session's pull requests, Slack threads and Jira issues"></div>
   <div id="views">
     <div id="inboxv"><div class="iin" id="ibody"></div></div>
+    <div id="prv"></div>
     <div id="blank"><div class="inner">
       <div class="fhead"><h2>Workspace</h2><span class="root" id="wsroot"></span></div>
       <!-- tasks are listed as folders under tasks/ in the file list below; this stays as the data holder -->
@@ -1986,13 +2035,14 @@ function activate(key){
   if(BFRAME) BFRAME.classList.toggle('on', !!p.wview);
   if(BSW && !p.wview) BSW.classList.add('hidden');
   if(p.wview) browserShow(p);
-  Object.keys(PANES).forEach(function(k){ var q=PANES[k], vis=k===key && !p.fview && !p.tview && !p.cview && !p.wview;
+  Object.keys(PANES).forEach(function(k){ var q=PANES[k], vis=k===key && !p.fview && !p.tview && !p.cview && !p.wview && !p.prview;
     if(q.cframe) q.cframe.classList.toggle('on', k===key && !!p.cview && !p.fview && !p.tview && !p.wview);
     if(q.el) q.el.classList.toggle('on', vis && q.mode==='chat');
     if(q.iframe) q.iframe.classList.toggle('on', vis && q.mode==='console');
     if(q.tframe) q.tframe.classList.toggle('on', k===key && !!p.tview && !p.cview && !p.wview); });
   $('blank').classList.add('hidden');
   if(p.fview) fmShowFor(p); else $('fmhost').classList.remove('on');
+  prRender(p);
   evict(); syncUrl(); renderList(true); renderTop(); artRender();
   ctxRender(); ctxLoad(p);
   $('app').classList.remove('drawer');
@@ -2000,7 +2050,7 @@ function activate(key){
 }
 function focusActive(){
   var p=PANES[ACTIVE]; if(!p) return;
-  if(p.fview) return;
+  if(p.fview||p.prview) return;
   if(p.wview){ try{ BFRAME.contentWindow.focus(); BFRAME.contentWindow.cbBrowser.focus(); }catch(e){} return; }
   if(p.cview){ try{ p.cframe.contentWindow.focus(); }catch(e){} return; }
   if(p.tview){ try{ var tw=p.tframe.contentWindow; tw.focus(); var tt=tw.document.querySelector('.xterm-helper-textarea'); if(tt) tt.focus(); }catch(e){} return; }
@@ -2097,7 +2147,7 @@ function ctxLoad(p){
   if(!p || (!p.token && !p.cwd) || p.ctxBusy) return;
   p.ctxBusy=true;
   fetch('context?'+(p.token?'id='+encodeURIComponent(p.token):'cwd='+encodeURIComponent(p.cwd))).then(function(r){ return r.ok?r.json():null; })
-    .then(function(o){ p.ctxBusy=false; if(!o) return; p.ctx=o.items||[]; if(PANES[ACTIVE]===p) ctxRender(); }, function(){ p.ctxBusy=false; });
+    .then(function(o){ p.ctxBusy=false; if(!o) return; p.ctx=o.items||[]; if(PANES[ACTIVE]===p){ ctxRender(); if(p.prview) prRender(p); } }, function(){ p.ctxBusy=false; });
 }
 function ctxAgo(sec){ var d=Date.now()/1000-sec; return d<3600?Math.max(1,Math.round(d/60))+'m':d<86400?Math.round(d/3600)+'h':Math.round(d/86400)+'d'; }
 function ctxChip(it){
@@ -2160,7 +2210,7 @@ function ctxOpen(url){
     .then(function(r){ if(!r.ok) throw new Error(); return r.json(); })
     .then(function(o){ if(o && o.key){ p.bshared=o.key==='shared'; BSHOWN=o.key; browserShow(p); } })
     .catch(function(){ window.open(url, '_blank', 'noopener'); });
-  p.wview=true; p.fview=false; p.tview=false; p.cview=false; activate(p.key);
+  p.wview=true; p.fview=false; p.tview=false; p.cview=false; p.prview=false; activate(p.key);
 }
 var CTX_URL=/^https:\/\/(github\.com\/[^/]+\/[^/]+\/pull\/\d+|[\w-]+\.slack\.com\/archives\/|[\w-]+\.atlassian\.net\/browse\/)/;
 $('ctxbar').addEventListener('click', function(e){
@@ -4110,6 +4160,164 @@ function onEvent(p, o){
   }
 }
 
+// ======================= PR tab =======================
+// The session's pull requests (web-prs.js on the server): chips built from the context strip
+// data (p.ctx), one PR per page - status pills, review threads, file diffs with lazily fetched
+// patches, viewed checkboxes in localStorage. Read-only: actions stay behind "Open on GitHub".
+var prsSess=null, prSel=null, prData=null, prErr='', prFiles=null, prPatch={}, prFilesOpen={};
+function prList(p){ return ((p&&p.ctx)||[]).filter(function(it){ return it&&it.kind==='pr'&&it.url; }); }
+function prViewedArr(){ try{ var a=JSON.parse(localStorage.getItem('cb-prviewed:'+(prSel||''))||'[]'); return Array.isArray(a)?a:[]; }catch(e){ return []; } }
+function prSaveViewed(a){ try{ localStorage.setItem('cb-prviewed:'+(prSel||''), JSON.stringify(a)); }catch(e){} }
+function prBadge(st){
+  var cls={open:'ok',draft:'',merged:'tint',closed:'bad'}[st]||'';
+  return '<span class="pill '+cls+'">'+esc({open:'Open',draft:'Draft',merged:'Merged',closed:'Closed'}[st]||String(st||'PR'))+'</span>';
+}
+function prChecksPill(cks){
+  var bad=0,pend=0,ok=0;
+  (cks||[]).forEach(function(c){ if(c.state==='pending') pend++; else if(c.conclusion&&/FAILURE|ERROR|CANCELLED|TIMED_OUT|ACTION_REQUIRED/.test(c.conclusion)) bad++; else ok++; });
+  var h='';
+  if(bad) h+='<span class="pill bad">✗ '+bad+' check'+(bad>1?'s':'')+'</span>';
+  if(ok) h+='<span class="pill ok">✓ '+ok+'</span>';
+  if(pend) h+='<span class="pill warn">⏳ '+pend+'</span>';
+  return h;
+}
+function prDiffText(patch){
+  return patch.split('\n').map(function(l){
+    var cls=l.slice(0,1)==='+'?'add':l.slice(0,1)==='-'?'del':l.slice(0,2)==='@@'?'hunk':'ctx';
+    return '<div class="dl '+cls+'"><span class="no"></span><span class="tx">'+esc(l)+'</span></div>';
+  }).join('');
+}
+function prFileBody(f){
+  if(!f.hasPatch) return '<div style="color:var(--mute);font:12px var(--sans);padding:6px">No text patch (binary or too large) - open it on GitHub.</div>';
+  var p=prPatch[f.path]||{s:'load'};
+  if(p.s==='err') return '<div style="color:var(--bad);font:12px var(--sans);padding:6px">Patch failed to load - try Refresh.</div>';
+  if(p.s!=='ok') return '<div class="prload">Loading patch…</div>';
+  return '<div class="diff">'+prDiffText(p.patch)+'</div>';
+}
+function prFilesHtml(){
+  var v=prViewedArr();
+  var head='<div class="sec">Files changed'+(prFiles?' <span class="pill">'+v.length+' of '+prFiles.list.length+' viewed</span>'.replace('0 of 0','0 of 0')+(prFiles.truncated?' <span class="pill warn">300+ files</span>':''):' <span class="pill">…</span>')+'</div>';
+  if(!prFiles) return head+'<div class="prload">Loading files…</div>';
+  var h=head;
+  prFiles.list.forEach(function(f){
+    var open=!!prFilesOpen[f.path];
+    if(open&&f.hasPatch&&!prPatch[f.path]) prFile(f.path);   // threads' files open pre-loaded
+    h+='<div class="fa'+(open?' open':'')+'"><div class="fah" data-fah="'+esc(f.path)+'"><span class="car">▶</span>'+esc(f.path)+
+      '<span class="fstat" style="color:var(--ok)">+'+f.additions+'</span><span class="fstat" style="color:var(--bad);margin-left:0">−'+f.deletions+'</span>'+
+      '<label class="pvw"><input type="checkbox" data-pvw="'+esc(f.path)+'"'+(v.indexOf(f.path)>=0?' checked':'')+'>viewed</label></div>'+
+      '<div class="fb">'+(open?prFileBody(f):'')+'</div></div>';
+  });
+  return h;
+}
+function prThreads(data){
+  var th=(data.threads||[]).slice().sort(function(a,b){ return (a.resolved?1:0)-(b.resolved?1:0); });
+  if(!th.length) return '';
+  var h='';
+  th.forEach(function(t){
+    h+='<div class="thr'+(t.resolved?' res':'')+'"><div class="thrhead">'+(t.resolved?'<span class="tres">✔ Resolved</span>':'<span class="topen">Unresolved</span>')+
+      '<span style="font-family:var(--mono);font-size:11.5px">'+esc(t.path)+(t.line?':'+t.line:'')+(t.outdated?' · outdated':'')+'</span>'+
+      '<span style="margin-left:auto;color:var(--mute)">'+t.comments.length+'</span></div>';
+    t.comments.forEach(function(c){ h+='<div class="thrc"><b>'+esc(c.by)+'</b> '+esc(c.body)+(c.at?' <span style="color:var(--mute);font-size:11.5px">'+esc(String(c.at).slice(0,10))+'</span>':'')+'</div>'; });
+    h+='</div>';
+  });
+  return h;
+}
+function prCard(data){
+  var unres=(data.threads||[]).filter(function(t){ return !t.resolved; }).length;
+  var h='<div class="pcard"><div class="pchead">'+prBadge(data.state)+'<span class="pcttl">'+esc(data.title)+'</span>'+
+    '<span class="pcmeta">№'+data.number+' · '+esc(data.owner+'/'+data.repo)+' · <span class="mo">'+esc(data.head)+'</span> → <span class="mo">'+esc(data.base)+'</span> · '+data.commits+' commit'+(data.commits===1?'':'s')+'</span></div>';
+  h+='<div class="pcbody">';
+  if(data.mergeable==='CONFLICTING') h+='<div class="conflict">⛔ This branch has conflicts that must be resolved with '+esc(data.base)+'.</div>';
+  h+='<div class="pills">'+prChecksPill(data.checks)+
+    (unres?'<span class="pill warn">💬 '+unres+' unresolved</span>':'<span class="pill">💬 '+(data.threads||[]).length+' comment'+((data.threads||[]).length===1?'':'s')+'</span>')+
+    (data.mergeable==='CONFLICTING'?'<span class="pill bad">⛔ conflict</span>':'')+
+    (data.reviewers||[]).map(function(rv){ return '<span class="pill">'+(rv.state==='approved'?'<span style="color:var(--ok)">✓</span> ':rv.state==='changes'?'<span style="color:var(--bad)">✗</span> ':'⏳ ')+esc(rv.login)+'</span>'; }).join('')+
+    '</div>';
+  if(data.body) h+='<div class="pdesc">'+esc(data.body)+'</div>';
+  h+='</div></div>';
+  var th=prThreads(data);
+  if(th) h+='<div class="sec">Discussion</div>'+th;
+  h+=prFilesHtml();
+  h+='<div class="pfoot"><button class="btn" data-act="refresh">⟳ Refresh</button><button class="btn" data-act="gh">Open on GitHub ↗</button><button class="btn" data-act="allviewed">Mark all viewed</button></div>';
+  if(prErr) h='<div class="conflict" style="border-color:var(--line);background:var(--hover);color:var(--slate)">'+esc(prErr)+'</div>'+h;
+  return h;
+}
+function prRender(p){
+  if(prsSess!==ACTIVE){ prsSess=ACTIVE; prSel=null; prData=null; prErr=''; prFiles=null; prPatch={}; prFilesOpen={}; }
+  var v=$('prv');
+  if(!p||!p.prview){ v.classList.remove('on'); return; }
+  v.classList.add('on');
+  var items=prList(p), h='';
+  if(!items.length){ v.innerHTML=p.ctxBusy?'<div class="prload">Loading…</div>':'<div class="prempty">No pull requests in this session yet</div>'; v.dataset.sig=''; return; }
+  if(prSel && !items.some(function(it){ return it.url===prSel; })){ prSel=null; prData=null; prErr=''; prFiles=null; prPatch={}; prFilesOpen={}; }
+  if(!prSel && items.length===1) prSel=items[0].url;
+  h='<div class="prchips">'+items.map(function(it){
+    return '<span class="pchip'+(it.url===prSel?' on':'')+'" data-pchip="'+esc(it.url)+'" title="'+esc(it.title||it.url)+'">'+prBadge(it.state)+' '+esc(it.title||('#'+(it.number||'')))+'</span>';
+  }).join('')+'</div>';
+  if(prSel){ h+=prData?prCard(prData):'<div class="prload">'+esc(prErr||'Loading…')+'</div>'; }
+  else h+='<div class="prhint">Pick a pull request above</div>';
+  if(v.dataset.sig!==h){ v.dataset.sig=h; v.innerHTML=h; }
+}
+function prFile(path){
+  if(prPatch[path]) return;
+  prPatch[path]={s:'load'};
+  fetch('/pr/view/files?url='+encodeURIComponent(prSel)+'&file='+encodeURIComponent(path))
+    .then(function(r){ return r.json(); })
+    .then(function(o){
+      if(o&&o.file&&o.file.hasPatch) prPatch[path]={s:'ok',patch:o.file.patch||''};
+      else prPatch[path]={s:'err'};
+      prRender(PANES[ACTIVE]);
+    })
+    .catch(function(){ prPatch[path]={s:'err'}; prRender(PANES[ACTIVE]); });
+}
+function prLoadFiles(){
+  prFiles=null; prPatch={};
+  fetch('/pr/view/files?url='+encodeURIComponent(prSel))
+    .then(function(r){ return r.json(); })
+    .then(function(o){ prFiles=(o&&o.files)||{list:[],truncated:false}; prRender(PANES[ACTIVE]); })
+    .catch(function(){ prFiles={list:[],truncated:false}; prRender(PANES[ACTIVE]); });
+}
+function prOpen(url, refresh){
+  prErr='';
+  fetch('/pr/view?url='+encodeURIComponent(url)+(refresh?'&refresh=1':''))
+    .then(function(r){ return r.json(); })
+    .then(function(o){
+      if(o&&o.data){
+        prData=o.data; prErr=''; prFiles=null; prPatch={}; prFilesOpen={};
+        (prData.threads||[]).forEach(function(t){ if(!t.resolved&&t.path) prFilesOpen[t.path]=true; });
+        prLoadFiles();
+      } else prErr=(o&&o.error)||'Failed to load the pull request';
+      prRender(PANES[ACTIVE]);
+    })
+    .catch(function(){ prErr='Failed to load the pull request'; prRender(PANES[ACTIVE]); });
+}
+$('prv').addEventListener('click', function(e){
+  if(e.target.closest('.pvw')) return;                      // the checkbox has its own handler
+  var chip=e.target.closest('[data-pchip]');
+  if(chip){ prSel=chip.getAttribute('data-pchip'); prData=null; prErr=''; prFiles=null; prPatch={}; prFilesOpen={}; prRender(PANES[ACTIVE]); prOpen(prSel); return; }
+  var fah=e.target.closest('[data-fah]');
+  if(fah){
+    var path=fah.getAttribute('data-fah');
+    prFilesOpen[path]=!prFilesOpen[path];
+    if(prFilesOpen[path]){ var f=(prFiles&&prFiles.list||[]).filter(function(x){ return x.path===path; })[0]; if(f&&f.hasPatch) prFile(path); }
+    prRender(PANES[ACTIVE]); return;
+  }
+  var act=e.target.closest('[data-act]');
+  if(act){
+    var a=act.getAttribute('data-act');
+    if(a==='refresh') prOpen(prSel, true);
+    else if(a==='gh') window.open(prSel,'_blank','noopener');
+    else if(a==='allviewed'){ prSaveViewed(((prFiles&&prFiles.list)||[]).map(function(f){ return f.path; })); prRender(PANES[ACTIVE]); }
+  }
+});
+$('prv').addEventListener('change', function(e){
+  var cb=e.target.closest('[data-pvw]');
+  if(!cb) return;
+  var path=cb.getAttribute('data-pvw'), v=prViewedArr(), i=v.indexOf(path);
+  if(cb.checked&&i<0) v.push(path);
+  if(!cb.checked&&i>=0) v.splice(i,1);
+  prSaveViewed(v); prRender(PANES[ACTIVE]);
+});
 // ======================= top bar =======================
 function renderTop(){
   var p=PANES[ACTIVE], ttl=$('ttl'), pop=$('popout'), seg=$('modeseg');
@@ -4125,10 +4333,10 @@ function renderTop(){
   ttl.innerHTML=esc(name)+((s&&s.cwd)||p.cwd ? '<span class="cwd">'+esc((s&&s.cwd)||p.cwd)+'</span>' : '');
   seg.classList.remove('hidden');
   [].forEach.call(seg.querySelectorAll('button'), function(b){
-    b.classList.toggle('on', p.fview ? b.dataset.m==='files' : p.tview ? b.dataset.m==='term' : p.cview ? b.dataset.m==='code' : p.wview ? b.dataset.m==='web' : b.dataset.m===p.mode);
+    b.classList.toggle('on', p.fview ? b.dataset.m==='files' : p.tview ? b.dataset.m==='term' : p.cview ? b.dataset.m==='code' : p.wview ? b.dataset.m==='web' : p.prview ? b.dataset.m==='pr' : b.dataset.m===p.mode);
     if(b.dataset.m==='code') b.classList.toggle('hidden', !CODE_ON);
     if(b.dataset.m==='web'){ b.classList.toggle('hidden', !BROWSER_ON); b.disabled=false; return; }
-    b.disabled = (b.dataset.m==='files'||b.dataset.m==='term'||b.dataset.m==='code') ? !((s&&s.cwd)||p.cwd) : !!p.switching || (b.dataset.m==='console' ? !p.token : !CHAT_ON);
+    b.disabled = (b.dataset.m==='files'||b.dataset.m==='term'||b.dataset.m==='code') ? !((s&&s.cwd)||p.cwd) : !!p.switching || (b.dataset.m==='console'||b.dataset.m==='pr' ? !p.token : !CHAT_ON);
   });
   var t=name;
   if(p.mode==='console' && p.iframe){ try{ t=p.iframe.contentDocument.title||name; }catch(e){} }
@@ -4141,11 +4349,12 @@ function renderTop(){
 }
 $('modeseg').addEventListener('click', function(e){
   var b=e.target.closest('button'); var p=PANES[ACTIVE]; if(!b||!p||b.disabled) return;
-  if(b.dataset.m==='files'){ p.fview=true; p.tview=false; p.cview=false; p.wview=false; activate(p.key); return; }
-  if(b.dataset.m==='term'){ p.tview=true; p.fview=false; p.cview=false; p.wview=false; activate(p.key); return; }
-  if(b.dataset.m==='code'){ p.cview=true; p.fview=false; p.tview=false; p.wview=false; activate(p.key); return; }
-  if(b.dataset.m==='web'){ p.wview=true; p.fview=false; p.tview=false; p.cview=false; activate(p.key); return; }
-  var was=p.fview||p.tview||p.cview||p.wview; p.fview=false; p.tview=false; p.cview=false; p.wview=false;
+  if(b.dataset.m==='pr'){ p.prview=true; p.fview=false; p.tview=false; p.cview=false; p.wview=false; activate(p.key); return; }
+  if(b.dataset.m==='files'){ p.fview=true; p.tview=false; p.cview=false; p.wview=false; p.prview=false; activate(p.key); return; }
+  if(b.dataset.m==='term'){ p.tview=true; p.fview=false; p.cview=false; p.wview=false; p.prview=false; activate(p.key); return; }
+  if(b.dataset.m==='code'){ p.cview=true; p.fview=false; p.tview=false; p.wview=false; p.prview=false; activate(p.key); return; }
+  if(b.dataset.m==='web'){ p.wview=true; p.fview=false; p.tview=false; p.cview=false; p.prview=false; activate(p.key); return; }
+  var was=p.fview||p.tview||p.cview||p.wview||p.prview; p.fview=false; p.tview=false; p.cview=false; p.wview=false; p.prview=false;
   if(b.dataset.m==='console'){ if(p.mode==='console') activate(p.key); else { if(was) activate(p.key); toConsole(p); } }
   else if(p.mode==='chat') activate(p.key); else toChat(p);
 });
