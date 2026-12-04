@@ -48,14 +48,21 @@ const GQL = { data: { repository: { pullRequest: { reviewThreads: { nodes: [
 // a gh runner stub: answers `gh pr view` and `gh api graphql`, counts every call.
 // `hold: 'view'|'graphql'` parks that one call on a promise the test resolves via holdRes.
 function fakeRun(over) {
-  const st = { calls: 0, hold: null, holdRes: null };
+  const st = { calls: 0, hold: null, holdRes: null, filesArgs: [] };
   st.run = (cmd, args) => {
     st.calls++;
+    if (over && over.reject) return Promise.reject(new Error('gh failed'));
     const isView = args[0] === 'pr' && args[1] === 'view', isGql = args.includes('graphql');
+    if (args[0] === 'api' && /pulls\/\d+\/files/.test(args[1] || '')) {
+      st.filesArgs.push(args[1]);
+      const all = (over && over.files) || FILES3;
+      const page = /[?&]page=(\d+)/.exec(args[1]);          // not per_page!
+      const start = page ? (+page[1] - 1) * 100 : 0;
+      return Promise.resolve(JSON.stringify(all.slice(start, start + 100)));
+    }
     if (st.hold && ((st.hold === 'view' && isView) || (st.hold === 'graphql' && isGql))) {
       return new Promise((res) => { st.holdRes = res; });
     }
-    if (over && over.reject) return Promise.reject(new Error('gh failed'));
     if (isGql) return Promise.resolve(JSON.stringify(GQL));
     if (isView) return Promise.resolve(JSON.stringify((over && over.prv) || PRV));
     return Promise.reject(new Error('unexpected gh call: ' + args.join(' ')));
@@ -196,4 +203,114 @@ test('view: a failing gh run resolves {error}, does not throw, leaves the cache 
     assert.strictEqual(again.error, 'no data yet', 'the failed entry is not stuck as busy');
     await again.when.catch(() => {});                        // the retry rejects too; nothing hangs
   } finally { clean(); }
+});
+
+// ---------- Task 2: changed files + route dispatcher ----------
+
+const FILES3 = [
+  { filename: 'src/payments/retry.ts', status: 'modified', additions: 18, deletions: 5, patch: '@@ -18,12 +18,31 @@' },
+  { filename: 'src/payments/idempotency.ts', status: 'added', additions: 12, deletions: 0, patch: '@@ -0,0 +1,12 @@' },
+  { filename: 'assets/logo.png', status: 'modified', additions: 0, deletions: 0, patch: null },
+];
+const tick = () => new Promise((r) => setTimeout(r, 10));
+function stubRes() {
+  const r = { code: 0, body: '' };
+  r.writeHead = (c) => { r.code = c; };
+  r.end = (b) => { r.body = String(b || ''); };
+  return r;
+}
+
+test('mapFiles: list without patch bodies, hasPatch per file, capped at 300', () => {
+  const { mapFiles } = require('../scripts/web-prs.js');
+  const out = mapFiles(FILES3);
+  assert.strictEqual(out.truncated, false);
+  assert.deepStrictEqual(out.list[0], { path: 'src/payments/retry.ts', status: 'modified', additions: 18, deletions: 5, hasPatch: true });
+  assert.strictEqual(out.list[2].hasPatch, false);
+  const big = mapFiles(Array.from({ length: 305 }, (_, i) => ({ filename: 'f' + i, status: 'modified', additions: 1, deletions: 0, patch: '@@' })));
+  assert.strictEqual(big.truncated, true);
+  assert.strictEqual(big.list.length, 300);
+});
+
+test('files: one page of gh api, list cached, the per-file patch served from it', async () => {
+  const st = fakeRun();
+  const { prs, clean } = fresh(st);
+  try {
+    const r = await prs.files(URL_);
+    assert.strictEqual(r.fresh, true);
+    assert.strictEqual(st.filesArgs[0], 'repos/acme/checkout/pulls/148/files?per_page=100');
+    assert.strictEqual(r.files.list.length, 3);
+    assert.strictEqual(st.calls, 1, 'the list call is the only gh call');
+    const one = await prs.files(URL_, 'src/payments/retry.ts');
+    assert.strictEqual(one.file.hasPatch, true);
+    assert.strictEqual(one.file.patch, '@@ -18,12 +18,31 @@');
+    assert.strictEqual(st.calls, 1, 'the patch comes from the cached list, no second call');
+    const bin = await prs.files(URL_, 'assets/logo.png');
+    assert.strictEqual(bin.file.hasPatch, false);
+    const again = await prs.files(URL_);
+    assert.strictEqual(st.calls, 1, 'the list is served from cache within the TTL');
+  } finally { clean(); }
+});
+
+test('files: pagination walks up to the cap', async () => {
+  const st = fakeRun({ files: Array.from({ length: 150 }, (_, i) => ({ filename: 'f' + i, status: 'modified', additions: 1, deletions: 0, patch: '@@' })) });
+  const { prs, clean } = fresh(st);
+  try {
+    const r = await prs.files(URL_);
+    assert.strictEqual(st.calls, 2, 'two pages for 150 files');
+    assert.ok(st.filesArgs[1].includes('page=2'));
+    assert.strictEqual(r.files.list.length, 150);
+    assert.strictEqual(r.files.truncated, false);
+  } finally { clean(); }
+});
+
+test('files: a failing gh call resolves {error}', async () => {
+  const st = fakeRun({ reject: true });
+  const { prs, clean } = fresh(st);
+  try {
+    const r = await prs.files(URL_);
+    assert.strictEqual(r.error, 'gh failed');
+  } finally { clean(); }
+});
+
+test('route: /pr/view answers 200 with data, /pr/view/files serves a patch, bad urls 400, other paths false', async () => {
+  const st = fakeRun();
+  const { prs, clean } = fresh(st);
+  try {
+    assert.strictEqual(prs.route('/pr/other', { url: '/' }, stubRes()), false);
+    const bad = stubRes();
+    prs.route('/pr/view', { url: '/?url=' }, bad);
+    await tick();
+    assert.strictEqual(bad.code, 400);
+    const warm = stubRes();
+    prs.route('/pr/view', { url: '/?url=' + encodeURIComponent(URL_) + '&refresh=1' }, warm);
+    await tick();
+    assert.strictEqual(warm.code, 200);
+    assert.strictEqual(JSON.parse(warm.body).data.title, PRV.title);
+    const one = stubRes();
+    prs.route('/pr/view/files', { url: '/?url=' + encodeURIComponent(URL_) + '&file=src/payments/retry.ts' }, one);
+    await tick();
+    assert.strictEqual(one.code, 200);
+    assert.strictEqual(JSON.parse(one.body).file.patch, '@@ -18,12 +18,31 @@');
+  } finally { clean(); }
+});
+
+test('route: a gh failure on refresh answers 502, a plain miss answers 200', async () => {
+  const st = fakeRun({ reject: true });
+  const { prs, clean } = fresh(st);
+  try {
+    const bad = stubRes();
+    prs.route('/pr/view', { url: '/?url=' + encodeURIComponent(URL_) + '&refresh=1' }, bad);
+    await tick();
+    assert.strictEqual(bad.code, 502);
+    assert.strictEqual(JSON.parse(bad.body).error, 'gh failed');
+  } finally { clean(); }
+  const st2 = fakeRun();
+  const f2 = fresh(st2);
+  try {
+    const miss = stubRes();
+    f2.prs.route('/pr/view', { url: '/?url=' + encodeURIComponent(URL_) }, miss);
+    await tick();
+    assert.strictEqual(miss.code, 200);
+    assert.strictEqual(JSON.parse(miss.body).error, 'no data yet', 'the tab re-polls a miss');
+  } finally { f2.clean(); }
 });

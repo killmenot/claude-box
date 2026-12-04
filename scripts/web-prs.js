@@ -11,6 +11,7 @@ const path = require('path');
 const { execFile } = require('child_process');
 
 const PR_URL = /github\.com\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)/;
+const FILE_CAP = 300;
 const VIEW_FIELDS = 'url,number,title,state,isDraft,author,baseRefName,headRefName,commits,labels,body,updatedAt,reviewDecision,reviews,reviewRequests,mergeStateStatus,statusCheckRollup';
 const THREADS_Q = 'query($owner:String!,$name:String!,$num:Int!){repository(owner:$owner,name:$name){pullRequest(number:$num)'
   + '{reviewThreads(first:50){nodes{isResolved,isOutdated,path,line,comments(first:20){nodes{author{login},body,createdAt}}}}}}}';
@@ -50,21 +51,22 @@ function entry(url) {
   if (!p) return null;
   let e = PER_PR.get(url);
   if (!e) {
-    e = { p, at: 0, view: null, busy: null };
+    e = { p, at: 0, view: null, busy: null, files: null, filesBusy: null };
     try {                                   // warm from disk: entries survive restarts
       const f = JSON.parse(fs.readFileSync(path.join(dir, cacheName(p)), 'utf8'));
       if (f && f.view) { e.view = f.view; e.at = f.at || 0; }
+      if (f && f.files) e.files = f.files;
     } catch (_) {}
     PER_PR.set(url, e);
   }
   return e;
 }
 
-function writeCache(p, data, at) {
+function persist(e) {
   try {
-    const file = path.join(dir, cacheName(p));
+    const file = path.join(dir, cacheName(e.p));
     const t = `${file}.tmp-${process.pid}`;
-    fs.writeFileSync(t, JSON.stringify({ at, view: data }));
+    fs.writeFileSync(t, JSON.stringify({ at: e.at, view: e.view, files: e.files }));
     fs.renameSync(t, file);
   } catch (_) {}
 }
@@ -125,7 +127,7 @@ function kick(e, url) {
   ]).then(([out, gql]) => {
     const data = toView(e.p, JSON.parse(out), JSON.parse(gql));
     e.view = data; e.at = now(); e.busy = null;
-    writeCache(e.p, data, e.at);
+    persist(e);
     return data;
   }, (er) => { e.busy = null; throw er; });
   return e.busy;
@@ -150,4 +152,80 @@ function view(url, opts) {
   return { fresh: false, error: 'no data yet', when: e.busy };
 }
 
-module.exports = { init, view, mapChecks, mapThreads };
+// ---------- changed files: one paginated gh api call, patches kept out of the list response ----------
+function mapFiles(list) {
+  const arr = Array.isArray(list) ? list : [];
+  return {
+    list: arr.slice(0, FILE_CAP).map((f) => ({
+      path: f.filename || '', status: f.status || '', additions: f.additions || 0, deletions: f.deletions || 0,
+      hasPatch: typeof f.patch === 'string',
+    })),
+    truncated: arr.length > FILE_CAP,
+  };
+}
+
+function fetchFiles(e) {
+  const grab = (page) => run('gh', ['api', `repos/${e.p.owner}/${e.p.repo}/pulls/${e.p.number}/files?per_page=100${page > 1 ? '&page=' + page : ''}`])
+    .then((o) => JSON.parse(o));
+  const pull = (page, acc) => grab(page).then((part) => {
+    acc = acc.concat(part);
+    if (part.length === 100 && acc.length < FILE_CAP && page < 4) return pull(page + 1, acc);
+    return acc;
+  });
+  return pull(1, []).then((all) => {
+    const mapped = mapFiles(all);
+    const patches = {};
+    for (const f of all.slice(0, FILE_CAP)) if (typeof f.patch === 'string') patches[f.filename] = f.patch;
+    return Object.assign(mapped, { patches });
+  });
+}
+
+function filesInner(e, file) {
+  if (!file) return { files: { list: e.files.list, truncated: e.files.truncated } };
+  const hit = e.files.list.find((f) => f.path === file);
+  if (!hit) return { file: { path: file, hasPatch: false } };
+  return { file: { path: file, hasPatch: hit.hasPatch, patch: hit.hasPatch ? e.files.patches[hit.path] : undefined } };
+}
+
+// -> a Promise of {fresh:true, files|file} or {error}; the list has the same TTL as the view,
+//    the patches ride along in the cache (the browser asks for one file at a time).
+function files(url, file) {
+  const e = entry(url);
+  if (!e) return Promise.resolve({ error: 'not a PR url' });
+  if (!e.files || now() - e.files.at > ttlMs) {
+    if (!e.filesBusy) {
+      e.filesBusy = fetchFiles(e).then((f) => {
+        e.files = Object.assign({ at: now() }, f);
+        e.filesBusy = null;
+        persist(e);
+      }, (er) => { e.filesBusy = null; throw er; });
+    }
+    return e.filesBusy.then(() => Object.assign({ fresh: true }, filesInner(e, file)), (er) => ({ error: msg(er) }));
+  }
+  return Promise.resolve(Object.assign({ fresh: true }, filesInner(e, file)));
+}
+
+// ---------- the sidecar hook ----------
+const json = (res, code, o) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)); };
+
+// -> true when the path belongs here (and the response has been written or is on its way)
+function route(path, req, res) {
+  if (path !== '/pr/view' && path !== '/pr/view/files') return false;
+  const q = new URL(req.url, 'http://x').searchParams;
+  const url = q.get('url') || '';
+  if (!PR_URL.test(url)) { json(res, 400, { error: 'missing or invalid ?url=' }); return true; }
+  if (path === '/pr/view') {
+    Promise.resolve(view(url, { refresh: q.get('refresh') === '1' })).then((r) => {
+      if (r.error === 'not a PR url') return json(res, 400, { error: r.error });
+      if (r.error && r.fresh === undefined) return json(res, 502, { error: r.error });
+      json(res, 200, r);                       // a plain miss ('no data yet') is a 200: the tab re-polls
+    });
+    return true;
+  }
+  files(url, q.get('file') || '').then((r) => {
+    if (r.error) json(res, 502, { error: r.error }); else json(res, 200, r);
+  });
+  return true;
+}
+
+module.exports = { init, view, files, route, mapChecks, mapThreads, mapFiles };
