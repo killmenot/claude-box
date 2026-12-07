@@ -4277,8 +4277,8 @@ function prLoadFiles(){
     .then(function(o){ prFiles=(o&&o.files)||{list:[],truncated:false}; prRender(PANES[ACTIVE]); })
     .catch(function(){ prFiles={list:[],truncated:false}; prRender(PANES[ACTIVE]); });
 }
-function prOpen(url, refresh){
-  prErr='';
+function prOpen(url, refresh, tries){
+  tries=tries||0; prErr='';
   fetch('/pr/view?url='+encodeURIComponent(url)+(refresh?'&refresh=1':''))
     .then(function(r){ return r.json(); })
     .then(function(o){
@@ -4286,6 +4286,9 @@ function prOpen(url, refresh){
         prData=o.data; prErr=''; prFiles=null; prPatch={}; prFilesOpen={};
         (prData.threads||[]).forEach(function(t){ if(!t.resolved&&t.path) prFilesOpen[t.path]=true; });
         prLoadFiles();
+      } else if(o&&o.error==='no data yet'&&url===prSel&&tries<15){
+        setTimeout(function(){ if(url===prSel&&prsSess===ACTIVE) prOpen(url,refresh,tries+1); }, 1200);
+        return;                                   // the first call always misses: the cache warms up
       } else prErr=(o&&o.error)||'Failed to load the pull request';
       prRender(PANES[ACTIVE]);
     })

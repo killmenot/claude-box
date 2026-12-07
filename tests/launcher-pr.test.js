@@ -44,6 +44,9 @@ test('the data comes from /pr/view, patches lazily from /pr/view/files', () => {
   assert.match(prBlock, /window\.open\(prSel,'_blank','noopener'\)/, 'Open on GitHub');
   assert.doesNotMatch(prBlock, /method:\s*'POST'/, 'read-only: no write calls');
   assert.doesNotMatch(prBlock, /api\.github\.com/, 'no direct GitHub API from the page');
+  assert.match(prBlock, /'no data yet'/, 'the client knows the miss answer');
+  assert.match(prBlock, /prOpen\(url, ?refresh, ?tries\+1\)/, 'a miss re-polls instead of hanging on Loading');
+  assert.match(prBlock, /setTimeout\(/, 'the re-poll is timed, not a busy loop');
 });
 
 test('p.prview joins the fview/tview/cview/wview flag conventions', () => {

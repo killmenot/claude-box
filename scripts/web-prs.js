@@ -91,7 +91,33 @@ function mapThreads(nodes) {
   }));
 }
 
-function toView(p, v, g) {
+// Threads without GraphQL: the box's token often has only the `repo` scope, and on org repos the
+// GraphQL query needs read:org. REST review comments still give the threads themselves (path,
+// line, replies) but nothing about their resolved state - those come back marked approx:true.
+function threadsFromRest(list) {
+  const byRoot = new Map(), roots = [];
+  for (const c of Array.isArray(list) ? list : []) {
+    const comment = { by: (c.user && c.user.login) || '', body: clip(c.body, 1000), at: c.created_at || '' };
+    const root = (c.in_reply_to_id && byRoot.get(c.in_reply_to_id)) || null;
+    if (root) root.comments.push(comment);
+    else {
+      const t = { path: c.path || '', line: c.line || 0, resolved: false, approx: true, comments: [comment] };
+      roots.push(t);
+      if (c.id != null) byRoot.set(c.id, t);
+    }
+  }
+  return roots;
+}
+
+// -> {gql: <parsed GraphQL>} or, when GraphQL is not allowed, {rest: <review comments>} or {gql: null}
+function threadsFor(e) {
+  return run('gh', ['api', 'graphql', '-f', 'query=' + THREADS_Q, '-f', 'owner=' + e.p.owner, '-f', 'name=' + e.p.repo, '-F', 'num=' + e.p.number])
+    .then((o) => ({ gql: JSON.parse(o) }))
+    .catch(() => run('gh', ['api', `repos/${e.p.owner}/${e.p.repo}/pulls/${e.p.number}/comments?per_page=100`])
+      .then((o) => ({ rest: JSON.parse(o) }), () => ({ gql: null })));
+}
+
+function toView(p, v, th) {
   const state = v.state === 'MERGED' ? 'merged' : v.state === 'CLOSED' ? 'closed' : v.isDraft ? 'draft' : 'open';
   const rev = new Map();                       // latest review per login wins
   for (const r of v.reviews || []) {
@@ -103,7 +129,8 @@ function toView(p, v, g) {
     const by = (typeof rq === 'string' && rq) || rq.login || (rq.requestedReviewer && rq.requestedReviewer.login) || '';
     if (by && !rev.has(by)) rev.set(by, 'review');
   }
-  const gql = (g && g.data && g.data.repository && g.data.repository.pullRequest) || {};
+  const gql = (th && th.gql && th.gql.data && th.gql.data.repository && th.gql.data.repository.pullRequest) || {};
+  const threads = th && th.rest ? threadsFromRest(th.rest) : mapThreads(gql.reviewThreads);
   return {
     url: v.url || `https://github.com/${p.owner}/${p.repo}/pull/${p.number}`,
     owner: p.owner, repo: p.repo, number: p.number,
@@ -115,17 +142,15 @@ function toView(p, v, g) {
     mergeable: v.mergeStateStatus || '',
     checks: mapChecks(v.statusCheckRollup),
     body: clip(v.body, BODY_MAX),
-    threads: mapThreads(gql.reviewThreads),
+    threads,
     updatedAt: v.updatedAt || '',
   };
 }
 
 function kick(e, url) {
-  e.busy = Promise.all([
-    run('gh', ['pr', 'view', url, '--json', VIEW_FIELDS]),
-    run('gh', ['api', 'graphql', '-f', 'query=' + THREADS_Q, '-f', 'owner=' + e.p.owner, '-f', 'name=' + e.p.repo, '-F', 'num=' + e.p.number]),
-  ]).then(([out, gql]) => {
-    const data = toView(e.p, JSON.parse(out), JSON.parse(gql));
+  const core = run('gh', ['pr', 'view', url, '--json', VIEW_FIELDS]).then((out) => JSON.parse(out));
+  e.busy = Promise.all([core, threadsFor(e)]).then(([v, th]) => {
+    const data = toView(e.p, v, th);
     e.view = data; e.at = now(); e.busy = null;
     persist(e);
     return data;

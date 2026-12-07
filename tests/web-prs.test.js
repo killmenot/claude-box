@@ -53,6 +53,10 @@ function fakeRun(over) {
     st.calls++;
     if (over && over.reject) return Promise.reject(new Error('gh failed'));
     const isView = args[0] === 'pr' && args[1] === 'view', isGql = args.includes('graphql');
+    if (st.noGql && isGql) return Promise.reject(new Error("GraphQL: Your token has not been granted the required scopes to execute this query. The 'login' field requires one of the following scopes: ['read:org']"));
+    if (args[0] === 'api' && /pulls\/\d+\/comments/.test(args[1] || '')) {
+      return Promise.resolve(JSON.stringify(st.restComments || []));
+    }
     if (args[0] === 'api' && /pulls\/\d+\/files/.test(args[1] || '')) {
       st.filesArgs.push(args[1]);
       const all = (over && over.files) || FILES3;
@@ -329,4 +333,43 @@ test('sidecar: prs is required, init()ed in a try/catch, and routed before the /
   assert.ok(route > init, 'the /pr/view routes come after the init (the bgModel TDZ rule)');
   assert.match(src.slice(route, route + 220), /if \(!prs\) \{ json\(res, 503, \{ enabled: false, error: 'prs module not loaded' \}\); return; \}/, 'a missing module answers 503');
   assert.match(src.slice(route, route + 320), /prs\.route\(path, req, res\); return;/, 'the routes delegate to prs.route');
+});
+
+// ---------- fix: a GraphQL failure must not kill the whole view ----------
+// The box's token often has only the `repo` scope; review threads via GraphQL need read:org on
+// org repos. The view itself (REST) must survive, and the threads fall back to the REST review
+// comments (resolved state unknown there -> approx:true).
+test('view survives a GraphQL failure: data lands, threads empty', async () => {
+  const st = fakeRun();
+  const { prs, dir, clean } = fresh(st);
+  st.noGql = true;                                          // the graphql call rejects
+  try {
+    const r = await prs.view(URL_, { refresh: true });
+    assert.strictEqual(r.fresh, true);
+    assert.strictEqual(r.data.title, PRV.title);
+    assert.deepStrictEqual(r.data.threads, []);
+    assert.ok(fs.existsSync(cacheFile(dir)), 'the view is cached despite the graphql failure');
+  } finally { clean(); }
+});
+
+test('threads fall back to REST review comments when GraphQL is not allowed', async () => {
+  const st = fakeRun();
+  const { prs, clean } = fresh(st);
+  st.noGql = true;
+  st.restComments = [
+    { id: 1, in_reply_to_id: null, path: 'src/payments/retry.ts', line: 24, body: 'Can we cap retries at 3 here?', user: { login: 'max' }, created_at: '2026-12-04T09:00:00Z' },
+    { id: 2, in_reply_to_id: 1, path: 'src/payments/retry.ts', line: 24, body: 'MAX_ATTEMPTS is the cap, pushing.', user: { login: 'dev-anna' }, created_at: '2026-12-04T09:30:00Z' },
+    { id: 3, in_reply_to_id: null, path: 'README.md', line: 8, body: 'Document the TTL?', user: { login: 'max' }, created_at: '2026-12-04T10:00:00Z' },
+  ];
+  try {
+    const r = await prs.view(URL_, { refresh: true });
+    assert.strictEqual(r.fresh, true);
+    assert.strictEqual(r.data.threads.length, 2, 'two threads: the retry.ts one with a reply, the README one');
+    const t0 = r.data.threads[0];
+    assert.strictEqual(t0.path, 'src/payments/retry.ts');
+    assert.strictEqual(t0.line, 24);
+    assert.strictEqual(t0.comments.length, 2);
+    assert.strictEqual(t0.approx, true, 'resolved state is unknown without GraphQL');
+    assert.strictEqual(t0.comments[1].by, 'dev-anna');
+  } finally { clean(); }
 });
