@@ -83,3 +83,14 @@ test('instances: panel and dialog plumbing', () => {
   assert.match(instBlock, /data-ia="p"/, 'dialog: password field');
   assert.match(instBlock, /instLoad\(\);\s*instRender\(\);/, 'the chip is painted on startup');
 });
+
+// ---------- follow-up: the current box is a managed row of its own ----------
+test('instances: the current box gets a Manage button, a title, and cannot be deleted here', () => {
+  assert.match(instBlock, /data-imanage="1"/, 'the Manage button in the panel');
+  assert.match(instBlock, /function instManage\(/, 'Manage opens the dialog for the current box');
+  assert.match(instBlock, /dataset\.cur/, 'the dialog knows it is editing the current box');
+  assert.match(instBlock, /\.disabled=true/, 'the URL is not editable for the current box');
+  assert.match(instBlock, /instDlgDel[\s\S]{0,200}dataset\.cur==='1'/, 'Delete refuses for the current box');
+  assert.match(instBlock, /data-icur/, 'the current row is marked in the panel markup');
+  assert.match(instBlock, /selfTitle/, 'the current box has its own stored title');
+});

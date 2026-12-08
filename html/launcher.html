@@ -4412,17 +4412,24 @@ function instCur(){
   })[0];
 }
 function instStatus(x){ return x.ok==='ok'?'ok':x.ok==='bad'?'bad':'q'; }
+function instSelfEntry(){ var u=location.origin; return INSTS.filter(function(x){ return x.u===u; })[0]; }
+function selfTitle(){ var e=instSelfEntry(); return (e&&e.t)||location.host||'claude-box'; }
 function instRender(){
   var cur=instCur();
-  $('instname').textContent=cur?(cur.t||cur.u):(location.host||'claude-box');
+  $('instname').textContent=cur?(cur.t||cur.u):selfTitle();
+  var self=instSelfEntry();
+  var rows=INSTS.slice();
+  if(!self) rows.unshift({ t:selfTitle(), u:location.origin, selfOnly:true });
   var h='';
-  if(!INSTS.length) h+='<div class="inst-empty">No instances yet — add the other boxes below.</div>';
-  INSTS.forEach(function(x,i){
-    h+='<div class="inst" data-i="'+i+'" title="'+esc(x.u||'')+'"><span class="dot '+instStatus(x)+'"></span><div class="col"><div class="nm">'+esc(x.t||x.u||'')+'</div><div class="ur">'+esc((x.u||'').replace(/^https?:\/\//,''))+'</div></div>'+
-      (cur===x?'<span class="cur">this</span>':'')+'<span class="pen" data-iedit="'+i+'">✎</span></div>';
+  rows.forEach(function(x){
+    var isSelf=x.selfOnly||x.u===location.origin;
+    var idx=x.selfOnly?-1:INSTS.indexOf(x);
+    var isCur=(cur&&cur===x)||(!cur&&isSelf);
+    h+='<div class="inst"'+(isSelf?' data-icur="1"':'')+(x.selfOnly?'':' data-i="'+idx+'"')+' title="'+esc(x.u||'')+'"><span class="dot '+instStatus(x)+'"></span><div class="col"><div class="nm">'+esc(x.t||x.u||'')+'</div><div class="ur">'+esc((x.u||'').replace(/^https?:\/\//,''))+'</div></div>'+
+      (isCur?'<span class="cur">this</span>':'<span class="cur" style="display:none"></span>')+'<span class="pen" data-iedit="'+(isSelf?'M':idx)+'">✎</span></div>';
   });
   h+='<div class="add" data-iadd="1">＋ Add instance</div>';
-  h+='<div class="irow2"><span data-iexp="1" title="Copy the list to the clipboard">Export</span><span data-iimp="1" title="Paste a list copied from another box">Import</span><span class="istat" id="istat"></span></div>';
+  h+='<div class="irow2"><span data-imanage="1">Manage</span><span data-iexp="1" title="Copy the list to the clipboard">Export</span><span data-iimp="1" title="Paste a list copied from another box">Import</span><span class="istat" id="istat"></span></div>';
   var p=$('ipop'); if(p.dataset.sig!==h){ p.dataset.sig=h; p.innerHTML=h; }
 }
 function instOpen(){ $('ipop').classList.add('on'); $('instbtn').classList.add('open','on'); instRender(); }
@@ -4435,7 +4442,8 @@ document.addEventListener('click', function(e){
 document.addEventListener('keydown', function(e){ if(e.key==='Escape') instClose(); });
 $('ipop').addEventListener('click', function(e){
   var ed=e.target.closest('[data-iedit]');
-  if(ed){ e.stopPropagation(); instDialog(+ed.getAttribute('data-iedit')); return; }
+  if(ed){ e.stopPropagation(); var v=ed.getAttribute('data-iedit'); if(v==='M') instManage(); else instDialog(+v); return; }
+  if(e.target.closest('[data-imanage]')){ instManage(); return; }
   if(e.target.closest('[data-iadd]')){ instDialog(-1); return; }
   if(e.target.closest('[data-iexp]')){ instExport(); return; }
   if(e.target.closest('[data-iimp]')){ instImport(); return; }
@@ -4444,16 +4452,26 @@ $('ipop').addEventListener('click', function(e){
     if(e.ctrlKey||e.metaKey) window.open(x.u,'_blank','noopener'); else location.href=x.u; }
 });
 function instStat(t){ var s=$('istat'); if(s) s.textContent=t||''; }
-function instDialog(i){   // i=-1: add, else edit INSTS[i]
+function instDialog(i, manageCur){   // i=-1: add, else edit INSTS[i]; manageCur: this box
   var x=i>=0?(INSTS[i]||{}):{};
-  $('instdlgttl').textContent=i>=0?'Edit instance':'Add instance';
+  var isCur=!!manageCur;
+  $('instdlgttl').textContent=isCur?'This box':(i>=0?'Edit instance':'Add instance');
   $('instadlg').classList.add('on');
   $('instadlg').dataset.edit=String(i);
+  $('instadlg').dataset.cur=isCur?'1':'';
   $('instadlg').querySelector('[data-ia="t"]').value=x.t||'';
-  $('instadlg').querySelector('[data-ia="u"]').value=x.u||'';
+  var uf=$('instadlg').querySelector('[data-ia="u"]');
+  uf.value=isCur?location.origin:(x.u||'');
+  if(isCur) uf.disabled=true; else uf.disabled=false;   // the own origin is not a editable field
   $('instadlg').querySelector('[data-ia="l"]').value=x.l||'';
   $('instadlg').querySelector('[data-ia="p"]').value=x.p||'';
+  $('instadlg').querySelector('[data-iact="del"]').classList.toggle('hidden', isCur);
   $('iverdict').textContent='— verifies the login:password against that box';
+}
+function instManage(){   // the current box: a title, optional credentials for Check, no delete
+  var e=instSelfEntry(), i=INSTS.indexOf(e);
+  if(i<0){ INSTS.push({ t:location.host||'claude-box', u:location.origin, l:'', p:'' }); i=INSTS.length-1; }
+  instDialog(i, true);
 }
 function instDlgClose(){ $('instadlg').classList.remove('on'); }
 function instCheck(){
@@ -4479,6 +4497,7 @@ function instDlgSave(){
   instSave(); instRender(); instDlgClose();
 }
 function instDlgDel(){
+  if($('instadlg').dataset.cur==='1') return;   // the current box cannot be deleted from its own list
   var i=+$('instadlg').dataset.edit;
   if(i>=0){ INSTS.splice(i,1); instSave(); instRender(); }
   instDlgClose();
