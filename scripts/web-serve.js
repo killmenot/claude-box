@@ -277,6 +277,8 @@ async function run() {
   // then take the secrets out of the environment for everything spawned from here on
   const sidecar = require('./web-sidecar.js');
   dropSecrets(env);
+  // one ssh-agent for the box, in SSH_AUTH_SOCK before anything is spawned (web-ssh.js)
+  try { const s = require('./web-ssh.js').start(env); if (s) log('ssh-agent:', s); } catch (e) { warn('ssh-agent:', e.message); }
   let apiToken = '';
   try { apiToken = writeApiToken(); } catch (e) { warn('api token:', e.message); }
   try { seedDefaults(); } catch (e) { warn('seeding defaults failed:', e.message); }

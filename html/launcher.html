@@ -632,6 +632,16 @@
   @media (max-width:760px){ #wired{padding:0} #wired .wbox{border-radius:0} #wired .wrun{flex-wrap:wrap;row-gap:2px} #wired .wrun .mt{flex:1 1 100%;padding-left:62px;white-space:normal} }
   /* first visit: pick a login, then (optionally) connect GitHub */
   /* ---------- New session dialog: what the session is about, then its repositories ---------- */
+  #sshd{position:fixed;inset:0;z-index:61;background:var(--backdrop);display:none;align-items:flex-start;justify-content:center;padding:14vh 16px 16px}
+  #sshd.on{display:flex}
+  #sshd form{width:min(440px,100%);background:var(--panel);border:1px solid var(--line);border-radius:16px;box-shadow:0 24px 64px rgba(14,17,22,.28);padding:20px 22px}
+  #sshd h2{margin:0 0 6px;font:700 20px/1.2 var(--display);color:var(--ink)}
+  #sshd p{margin:0 0 14px;color:var(--slate);font-size:13.5px;line-height:1.45}
+  #sshd input{width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:10px;padding:10px 12px;font:15px var(--sans);color:var(--ink);background:var(--panel)}
+  #sshd input:focus{outline:2px solid var(--iris);outline-offset:-1px;border-color:transparent}
+  #sshd .err{min-height:18px;margin:8px 0 0;color:var(--red,#d14);font-size:13px}
+  #sshd .bt{display:flex;justify-content:flex-end;gap:8px;margin-top:8px}
+  #sshbtn{color:var(--amber,#b7791f)}
   #taskd{position:fixed;inset:0;z-index:60;background:var(--backdrop);display:none;align-items:flex-start;justify-content:center;padding:6vh 16px 16px}
   #taskd.on{display:flex}
   #taskd .tbox{width:min(660px,100%);max-height:88vh;display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line);border-radius:16px;box-shadow:0 24px 64px rgba(14,17,22,.28)}
@@ -1234,6 +1244,7 @@
   <button id="tmpbtn" class="navbtn" type="button" title="A throwaway session in a fresh folder under /workspace/tmp"><span class="ico">＋</span>New temp session</button>
   <button id="termbtn" class="navbtn" type="button" title="bash in the container (gh auth login, git, …)"><span class="ico" style="font:600 12px var(--mono)">&gt;_</span>Terminal</button>
   <button id="inboxbtn" class="navbtn" type="button" title="Sessions that need a look: questions, permissions, problems, finished work"><span class="ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5h13L22 12v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-6z"/></svg></span>Inbox<span class="ibadge hidden" id="ibadge"></span></button>
+  <button id="sshbtn" class="navbtn hidden" type="button" title="git signs commits with an ssh key that has a passphrase: unlock it once for every session until the box restarts"><span class="ico">🔑</span>Unlock signing key</button>
   <div class="searchbox">
     <span class="ico">⌕</span><input id="q" type="text" placeholder="Search history" autocomplete="off" title="Type and press Enter: sessions, folders and history (Cmd+K)">
   </div>
@@ -1288,6 +1299,13 @@
         <button class="btn ghost" type="button" id="swskip">Skip for now</button><button class="btn" type="button" id="swnext">Continue</button></div>
     </main>
   </div></div>
+  <div id="sshd" role="dialog" aria-modal="true" aria-label="Unlock signing key"><form id="sshform" autocomplete="off">
+    <h2>Unlock signing key</h2>
+    <p>The passphrase of <b id="sshkey">your ssh key</b>. The key goes into the box's ssh-agent: every session and terminal signs commits with it until the box restarts. The passphrase is not stored.</p>
+    <input type="password" id="sshpass" placeholder="Passphrase" autocomplete="current-password">
+    <div class="err" id="ssherr"></div>
+    <div class="bt"><button class="btn ghost" type="button" id="sshcancel">Cancel</button><button class="btn" type="submit" id="sshgo">Unlock</button></div>
+  </form></div>
   <div id="taskd" role="dialog" aria-modal="true" aria-label="New session"><div class="tbox">
     <div class="thead"><h2>New session</h2><button class="iconbtn" type="button" id="taskclose" aria-label="Close" title="Close">✕</button></div>
     <div class="tbody">
@@ -5430,6 +5448,32 @@ function loadRecentJira(){
     if(o.refreshing && $('taskd').classList.contains('on')) TD.poll=setTimeout(loadRecentJira, 3000);
   }).catch(function(){});
 }
+// the box's ssh-agent (web-ssh.js): when git signs with an ssh key that is not unlocked yet, the
+// sidebar shows "Unlock signing key"; one passphrase per box start serves every session
+var SSHST=null;
+function sshCheck(){
+  fetch('ssh/status').then(function(r){ return r.json(); }).then(function(s){
+    SSHST=s; $('sshbtn').classList.toggle('hidden', !(s&&s.needed));
+  }).catch(function(){});
+}
+function sshOpen(){
+  $('sshkey').textContent='~/.ssh/'+((SSHST&&SSHST.key)||'id_ed25519');
+  $('ssherr').textContent=''; $('sshpass').value=''; $('sshd').classList.add('on'); $('sshpass').focus();
+}
+function sshClose(){ $('sshd').classList.remove('on'); $('sshpass').value=''; }
+$('sshbtn').addEventListener('click', sshOpen);
+$('sshcancel').addEventListener('click', sshClose);
+$('sshd').addEventListener('keydown', function(e){ if(e.key==='Escape') sshClose(); });
+$('sshform').addEventListener('submit', function(e){
+  e.preventDefault();
+  var go=$('sshgo'); go.disabled=true; $('ssherr').textContent='';
+  fetch('ssh/unlock',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({passphrase:$('sshpass').value})})
+    .then(function(r){ return r.json().then(function(o){ if(!r.ok) throw new Error(o.error||'failed'); return o; }); })
+    .then(function(s){ SSHST=s; $('sshbtn').classList.toggle('hidden', !s.needed); sshClose(); })
+    .catch(function(err){ $('ssherr').textContent=err.message; $('sshpass').select(); })
+    .then(function(){ go.disabled=false; });
+});
+sshCheck(); setInterval(sshCheck, 60000);
 function closeTaskDialog(){ $('taskd').classList.remove('on'); clearTimeout(TD.timer); clearTimeout(TD.poll); }
 function tdRow(i){
   return '<button type="button" class="jrow" data-tact="pick" data-key="'+esc(i.key||'')+'" data-title="'+esc(i.title||'')+'" data-url="'+esc(i.url||'')+'" data-status="'+esc(i.status||'')+'">'+

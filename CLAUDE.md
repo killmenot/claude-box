@@ -31,6 +31,7 @@ Guidance for Claude Code (and other agents) working in this repository.
   `scripts/browser-slack.js` — runs in Slack's web app in the box browser (an isolated world web-browser.js injects): "Start task / Quick session in claude-box" in a message's menu.
   `scripts/web-cdp-filter.js` — one session's DevTools view of the box browser: only its own window's tabs (web-browser.js serves it at `127.0.0.1:9334/s/<session>`).
   `scripts/web-brief.js` — the right panel's "Current task" card: a model-written title / status / `/resume` table from a digest of the whole transcript plus PR, git and Slack/Jira facts; every build is logged (`/brief/runs`).
+  `scripts/web-ssh.js` — one ssh-agent for the box (socket in `/tmp`, in `SSH_AUTH_SOCK` for every session); the sidebar's "Unlock signing key" adds a passphrase-protected key once per start (`/ssh`).
   `scripts/web-context.js` — the session's context strip: PRs, Slack threads and Jira issues found in its transcript and task folder, with facts from gh and the Today snapshot (`/context`).
   `scripts/web-code.js` — the session's Code tab: code-server (only with `./claude-box --vscode`) on a private unix socket, proxied at `/code/`.
   `scripts/claude-default.sh` — starts console `claude` with the default model and, in a task folder, its repos as `--add-dir`.

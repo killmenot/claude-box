@@ -13,6 +13,7 @@
 //   /inbox       -> the coordinator's cards: GET list, POST /inbox/act {token, op: send|seen|later|allow|deny} (web-inbox.js)
 //   /tasks       -> task workspaces: GET list, POST /tasks/{open,archive,reopen,refresh,forget,add-repos,repo-add}
 //   /auth        -> web login: GET /auth/state, POST /auth/password {user, password, current} (web-auth.js)
+//   /ssh         -> the box's ssh-agent: GET /ssh/status, POST /ssh/unlock {passphrase} (web-ssh.js)
 //   /git         -> GitHub via gh: GET /git/status, GET /git/repos, POST /git/{login,login/cancel,logout,identity} (web-git.js)
 //   /models      -> model providers: GET list, POST {act: key|remove|default} (web-models.js); /model: the wizard's step
 //   /claude-auth -> Claude sign-in from the UI (claude auth login): POST {act: start|paste|cancel}, GET status
@@ -40,6 +41,7 @@ const browser = require('./web-browser.js');
 // tmux session's name; the Browser tab uses the token
 browser.setKeyResolver((k) => { try { const r = registry.list().find((x) => x.token === k || x.name === k || x.tmuxSession === k); return r ? r.token : k; } catch (_) { return k; } });
 const context = require('./web-context.js');
+const sshAgent = require('./web-ssh.js');
 const guard = webGuard.makeGuard();
 
 // The address the listeners bind to inside the container. WEB_LISTEN_ADDR is set only by the
@@ -553,6 +555,11 @@ const handler = (req, res) => {
       webGit.repos(force).then((r) => json(res, 200, r), (e) => json(res, 502, { error: String(e.message || e) })); return;
     }
     if (path === '/git/status') { webGit.status().then((s) => json(res, 200, s), (e) => json(res, 500, { error: String(e.message || e) })); return; }
+    if (path === '/ssh/status') { sshAgent.status().then((s) => json(res, 200, s), (e) => json(res, 500, { error: e.message })); return; }
+    if (path === '/ssh/unlock' && req.method === 'POST') {
+      readJson(req, 4096, (o) => { sshAgent.unlock(o).then((s) => json(res, 200, s), (e) => json(res, 400, { error: e.message })); });
+      return;
+    }
     if (path.startsWith('/git/') && req.method === 'POST') {
       if (path === '/git/login') { json(res, 200, webGit.start()); return; }
       if (path === '/git/login/cancel') { json(res, 200, webGit.cancel()); return; }
