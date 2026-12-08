@@ -235,6 +235,13 @@ const handler = (req, res) => {
     // nothing served here may be framed by another site (the proxied terminal included)
     res.setHeader('x-frame-options', 'SAMEORIGIN');
     res.setHeader('content-security-policy', "frame-ancestors 'self'");
+    // the instances switcher's Check (another box's page) probes this endpoint cross-origin with
+    // Basic credentials; a preflight never carries credentials, so it must pass before the auth check
+    if (req.method === 'OPTIONS' && String(req.url || '').split('?')[0] === '/auth/state') {
+      res.writeHead(204, { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, OPTIONS',
+        'access-control-allow-headers': 'authorization', 'access-control-max-age': '86400' });
+      res.end(); return;
+    }
     const a = auth(req);
     if (!a.ok) {
       if (a.status === 429) {
@@ -528,6 +535,7 @@ const handler = (req, res) => {
       return;
     }
     if (path === '/auth/state') {
+      res.setHeader('access-control-allow-origin', '*');
       json(res, 200, { configured: authStore.configured(), fromEnv: authStore.fromEnv(), user: authStore.configured() ? authStore.user() : '' });
       return;
     }
