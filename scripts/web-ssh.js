@@ -8,9 +8,10 @@
 //   GET  /ssh/status   {agent, key, loaded, needed}: needed = git signs with an ssh key that is not
 //                      in the agent yet (the launcher then offers "Unlock signing key")
 //   POST /ssh/unlock   {passphrase}: ssh-add the key; the passphrase goes to ssh-add through an
-//                      askpass helper and its environment only, never to disk or the log
+//                      askpass helper through a one-shot FIFO, never to disk, an environment or the log
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const { execFile, execFileSync } = require('child_process');
 
 const HOME = process.env.HOME || '/home/node';
@@ -38,9 +39,10 @@ function start(env) {
       try { fs.unlinkSync(SOCK); } catch (_) {}
       execFileSync('ssh-agent', ['-a', SOCK], { stdio: 'ignore', timeout: 5000 });
     }
-    // ssh-add asks again after a wrong passphrase ("Bad passphrase, try again"): answer that with
-    // an empty line, which makes it give up instead of looping on the same wrong one
-    fs.writeFileSync(ASKPASS, '#!/bin/sh\ncase "$1" in *[Bb]ad*) echo; exit 0;; esac\nprintf \'%s\\n\' "$CB_SSH_PASSPHRASE"\n', { mode: 0o700 });
+    // The helper reads the passphrase from a one-shot FIFO (CB_SSH_FIFO holds only its path), so it
+    // is never in an environment that /proc/<pid>/environ shows. ssh-add asks again after a wrong
+    // passphrase ("Bad passphrase, try again"): an empty answer makes it give up instead of looping.
+    fs.writeFileSync(ASKPASS, '#!/bin/sh\ncase "$1" in *[Bb]ad*) echo; exit 0;; esac\n[ -p "$CB_SSH_FIFO" ] && exec cat -- "$CB_SSH_FIFO"\necho\n', { mode: 0o700 });
     env.SSH_AUTH_SOCK = SOCK;
     return SOCK;
   } catch (e) {
@@ -82,8 +84,22 @@ async function unlock(o) {
   if (!agentAlive()) start();
   const { key } = await signingKey();
   if (!key) throw new Error('no ssh key in ~/.ssh');
-  const env = Object.assign({}, process.env, { SSH_AUTH_SOCK: SOCK, SSH_ASKPASS: ASKPASS, SSH_ASKPASS_REQUIRE: 'force', DISPLAY: ':0', CB_SSH_PASSPHRASE: pass });
-  const r = await run('ssh-add', [key], { env, timeout: 10000 });
+  // the passphrase goes through a FIFO in the 0700 folder, read once by the askpass helper
+  const fifo = path.join(DIR, 'pass-' + crypto.randomBytes(12).toString('hex'));
+  execFileSync('mkfifo', ['-m', '600', fifo], { timeout: 5000 });
+  const writing = fs.promises.open(fifo, 'w')
+    .then((fh) => fh.write(pass + '\n').finally(() => fh.close()))
+    .catch(() => {});
+  const env = Object.assign({}, process.env, { SSH_AUTH_SOCK: SOCK, SSH_ASKPASS: ASKPASS, SSH_ASKPASS_REQUIRE: 'force', DISPLAY: ':0', CB_SSH_FIFO: fifo });
+  let r;
+  try { r = await run('ssh-add', [key], { env, timeout: 10000 }); }
+  finally {
+    // ssh-add gave up before reading: a reader of our own lets the pending open finish, then the
+    // FIFO goes away
+    try { fs.closeSync(fs.openSync(fifo, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK)); } catch (_) {}
+    await Promise.race([writing, new Promise((res) => setTimeout(res, 1000))]);
+    try { fs.unlinkSync(fifo); } catch (_) {}
+  }
   if (r.code !== 0) throw new Error(/passphrase/i.test(r.err) || !r.err.trim() ? 'wrong passphrase' : r.err.trim().split('\n').pop());
   return status();
 }

@@ -38,6 +38,9 @@ test('a locked signing key is needed, a wrong passphrase fails, the right one un
   assert.deepStrictEqual([s.agent, s.key, s.needed, s.inAgent], [true, 'id_ed25519', true, false]);
   await assert.rejects(() => ssh.unlock({ passphrase: 'nope' }), /wrong passphrase/);
   s = await ssh.unlock({ passphrase: PASS });
+  // the one-shot FIFO is gone and the helper holds no passphrase
+  assert.deepStrictEqual(fs.readdirSync(process.env.WEB_SSH_DIR).sort(), ['agent.sock', 'askpass.sh']);
+  assert.ok(!fs.readFileSync(path.join(process.env.WEB_SSH_DIR, 'askpass.sh'), 'utf8').includes(PASS));
   assert.deepStrictEqual([s.needed, s.inAgent, s.loaded], [false, true, 1]);
   // a second start keeps the running agent and its key
   ssh.start({});

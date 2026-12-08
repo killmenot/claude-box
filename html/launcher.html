@@ -634,9 +634,10 @@
   /* ---------- New session dialog: what the session is about, then its repositories ---------- */
   #sshd{position:fixed;inset:0;z-index:61;background:var(--backdrop);display:none;align-items:flex-start;justify-content:center;padding:14vh 16px 16px}
   #sshd.on{display:flex}
-  #sshd form{width:min(440px,100%);background:var(--panel);border:1px solid var(--line);border-radius:16px;box-shadow:0 24px 64px rgba(14,17,22,.28);padding:20px 22px}
+  #sshd .sshbox{width:min(440px,100%);background:var(--panel);border:1px solid var(--line);border-radius:16px;box-shadow:0 24px 64px rgba(14,17,22,.28);padding:20px 22px}
   #sshd h2{margin:0 0 6px;font:700 20px/1.2 var(--display);color:var(--ink)}
   #sshd p{margin:0 0 14px;color:var(--slate);font-size:13.5px;line-height:1.45}
+  #sshd input.masked{-webkit-text-security:disc;text-security:disc}
   #sshd input{width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:10px;padding:10px 12px;font:15px var(--sans);color:var(--ink);background:var(--panel)}
   #sshd input:focus{outline:2px solid var(--iris);outline-offset:-1px;border-color:transparent}
   #sshd .err{min-height:18px;margin:8px 0 0;color:var(--red,#d14);font-size:13px}
@@ -1299,13 +1300,13 @@
         <button class="btn ghost" type="button" id="swskip">Skip for now</button><button class="btn" type="button" id="swnext">Continue</button></div>
     </main>
   </div></div>
-  <div id="sshd" role="dialog" aria-modal="true" aria-label="Unlock signing key"><form id="sshform" autocomplete="off">
+  <div id="sshd" role="dialog" aria-modal="true" aria-label="Unlock signing key"><div class="sshbox" id="sshform">
     <h2>Unlock signing key</h2>
     <p>The passphrase of <b id="sshkey">your ssh key</b>. The key goes into the box's ssh-agent: every session and terminal signs commits with it until the box restarts. The passphrase is not stored.</p>
-    <input type="password" id="sshpass" placeholder="Passphrase" autocomplete="current-password">
+    <input type="text" id="sshpass" class="masked" placeholder="Passphrase" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other">
     <div class="err" id="ssherr"></div>
-    <div class="bt"><button class="btn ghost" type="button" id="sshcancel">Cancel</button><button class="btn" type="submit" id="sshgo">Unlock</button></div>
-  </form></div>
+    <div class="bt"><button class="btn ghost" type="button" id="sshcancel">Cancel</button><button class="btn" type="button" id="sshgo">Unlock</button></div>
+  </div></div>
   <div id="taskd" role="dialog" aria-modal="true" aria-label="New session"><div class="tbox">
     <div class="thead"><h2>New session</h2><button class="iconbtn" type="button" id="taskclose" aria-label="Close" title="Close">✕</button></div>
     <div class="tbody">
@@ -5463,16 +5464,17 @@ function sshOpen(){
 function sshClose(){ $('sshd').classList.remove('on'); $('sshpass').value=''; }
 $('sshbtn').addEventListener('click', sshOpen);
 $('sshcancel').addEventListener('click', sshClose);
-$('sshd').addEventListener('keydown', function(e){ if(e.key==='Escape') sshClose(); });
-$('sshform').addEventListener('submit', function(e){
-  e.preventDefault();
-  var go=$('sshgo'); go.disabled=true; $('ssherr').textContent='';
+$('sshd').addEventListener('keydown', function(e){ if(e.key==='Escape') sshClose(); if(e.key==='Enter'){ e.preventDefault(); sshUnlock(); } });
+// a masked text field outside a <form>: no browser or password manager offers to save the passphrase
+$('sshgo').addEventListener('click', sshUnlock);
+function sshUnlock(){
+  var go=$('sshgo'); if(go.disabled) return; go.disabled=true; $('ssherr').textContent='';
   fetch('ssh/unlock',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({passphrase:$('sshpass').value})})
     .then(function(r){ return r.json().then(function(o){ if(!r.ok) throw new Error(o.error||'failed'); return o; }); })
     .then(function(s){ SSHST=s; $('sshbtn').classList.toggle('hidden', !s.needed); sshClose(); })
     .catch(function(err){ $('ssherr').textContent=err.message; $('sshpass').select(); })
     .then(function(){ go.disabled=false; });
-});
+}
 sshCheck(); setInterval(sshCheck, 60000);
 function closeTaskDialog(){ $('taskd').classList.remove('on'); clearTimeout(TD.timer); clearTimeout(TD.poll); }
 function tdRow(i){
