@@ -94,3 +94,64 @@ test('instances: the current box gets a Manage button, a title, and cannot be de
   assert.match(instBlock, /data-icur/, 'the current row is marked in the panel markup');
   assert.match(instBlock, /selfTitle/, 'the current box has its own stored title');
 });
+
+// ---------- review findings: guard preflight, 401 ACAO, dialog CSS collision, nav bug ----------
+const guardSrc = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'web-guard.js'), 'utf8');
+
+test('guard: same-site cors probes of /auth/state reach the auth check (the Check button in Chrome)', () => {
+  assert.match(guardSrc, /\/auth\/state/, 'the guard knows the probe path');
+  assert.match(guardSrc, /sec-fetch-mode/, 'the exception is scoped to cors-mode requests');
+  // the exception sits INSIDE the fetch-metadata step, so it also covers cross-site preflights
+  const mdStart = guardSrc.indexOf('Fetch Metadata resource isolation');
+  const md = guardSrc.slice(mdStart, guardSrc.indexOf("return 'cross-site request';", mdStart) + 30);
+  assert.match(md, /\/auth\/state/, 'the exception lives in the fetch-metadata step');
+  // the sidecar bypass must remain AFTER the guard's host check (the plan's Task 1)
+  assert.ok(sidecar.indexOf(BYPASS) > sidecar.indexOf('const denied = guard(req);'), 'bypass after guard in the handler');
+});
+
+test('sidecar: 401/429 answers for /auth/state are cross-origin readable (the verdict says rejected)', () => {
+  const at = sidecar.indexOf('if (!a.ok) {');
+  const block = sidecar.slice(at, at + 600);
+  assert.match(block, /access-control-allow-origin/, 'ACAO set on auth failures for the probe path');
+  assert.match(block, /\/auth\/state/, 'scoped to /auth/state only');
+});
+
+test('launcher: the dialog card does not collide with the sidebar .icard cards', () => {
+  assert.match(html, /aria-label="Instance"><div class="icdlg">/, 'the dialog uses its own card class');
+  assert.doesNotMatch(html, /aria-label="Instance"><div class="icard">/, 'not the sidebar .icard class');
+  assert.match(html, /#instadlg \.icdlg\{display:block/, 'the card layout is pinned to block');
+});
+
+test('launcher: clicking the self row cannot navigate to INSTS[0]', () => {
+  assert.ok(instBlock.includes('data-i="\'+(x.selfOnly?-1:idx)+\''), 'the self row carries data-i=-1');
+  const click = instBlock.slice(instBlock.indexOf("closest('.inst')"), instBlock.indexOf("closest('.inst')") + 320);
+  assert.match(click, /xi<0|isNaN/, 'a negative/absent index returns safely');
+});
+
+test('launcher: URLs are validated on save, self entry matched by origin, no phantom push', () => {
+  const save = instBlock.slice(instBlock.indexOf('function instDlgSave('), instBlock.indexOf('function instDlgDel('));
+  assert.match(save, /new URL\(/, 'the URL is parsed on save');
+  assert.match(save, /protocol/, 'only http/https allowed');
+  assert.match(save, /Enter the URL/, 'an empty URL explains itself instead of closing');
+  const self = instBlock.slice(instBlock.indexOf('function instSelfEntry('), instBlock.indexOf('function selfTitle('));
+  assert.match(self, /new URL\(/, 'the self entry is matched by normalized origin');
+  const man = instBlock.slice(instBlock.indexOf('function instManage('), instBlock.indexOf('function instManage(') + 300);
+  assert.doesNotMatch(man, /INSTS\.push/, 'Manage does not push before Save');
+  assert.match(save, /INSTS\.push\(x\)/, 'Save pushes the self entry');
+  const del = instBlock.slice(instBlock.indexOf('function instDlgDel('), instBlock.indexOf('function instDlgDel(') + 260);
+  assert.match(del, /dataset\.cur==='1'/, 'Delete refuses for the current box');
+});
+
+test('launcher: import merges by url instead of replacing, dialog closes on Esc/backdrop', () => {
+  const imp = instBlock.slice(instBlock.indexOf('function instImport('), instBlock.indexOf('function instImport(') + 700);
+  assert.match(imp, /INSTS\.some\(/, 'existing urls are kept');
+  assert.match(instBlock, /target\.id==='instadlg'/, 'a backdrop click closes the dialog');
+  const key = instBlock.slice(instBlock.indexOf("addEventListener('keydown'"), instBlock.indexOf("addEventListener('keydown'") + 200);
+  assert.match(key, /instDlgClose/, 'Esc closes the dialog first');
+  assert.match(instBlock, /navigator\.clipboard\.writeText/, 'Export via clipboard');
+  assert.match(instBlock, /navigator\.clipboard\.readText/, 'Import via clipboard');
+});
+
+test('launcher: no real LAN addresses in the public page', () => {
+  assert.ok(!html.includes('192.168.1.'), 'placeholders only (TEST-NET)');
+});

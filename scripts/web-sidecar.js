@@ -244,6 +244,9 @@ const handler = (req, res) => {
     }
     const a = auth(req);
     if (!a.ok) {
+      // the instances switcher's Check reads the verdict (200 vs 401) from another box's page:
+      // without ACAO the browser turns the 401 into an opaque CORS failure ("unreachable")
+      if (String(req.url || '').split('?')[0] === '/auth/state') res.setHeader('access-control-allow-origin', '*');
       if (a.status === 429) {
         res.writeHead(429, { 'retry-after': String(a.retry), 'content-type': 'text/plain' });
         res.end('too many failed logins, try again in ' + Math.ceil(a.retry / 60) + ' min'); return;

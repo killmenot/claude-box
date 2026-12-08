@@ -91,7 +91,7 @@
   #ipop .istat{margin-left:auto;color:var(--mute);font-size:10.5px;text-align:right;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:55%}
   #instadlg{position:fixed;inset:0;background:var(--backdrop);display:none;place-items:center;z-index:100}
   #instadlg.on{display:grid}
-  #instadlg .icard{width:420px;max-width:92vw;background:var(--panel);border-radius:14px;padding:18px 20px;box-shadow:0 18px 50px rgba(16,17,22,.3)}
+  #instadlg .icdlg{display:block;width:420px;max-width:92vw;background:var(--panel);border-radius:14px;padding:18px 20px;box-shadow:0 18px 50px rgba(16,17,22,.3)}
   #instadlg h3{margin:0 0 14px;font:600 16px var(--sans)}
   #instadlg .f{margin-bottom:10px}
   #instadlg .f label{display:block;font:600 11px var(--sans);color:var(--slate);margin-bottom:4px}
@@ -1384,10 +1384,10 @@
       <div class="sbody" id="setbody"></div></main>
   </div></div>
 
-  <div id="instadlg" role="dialog" aria-modal="true" aria-label="Instance"><div class="icard">
+  <div id="instadlg" role="dialog" aria-modal="true" aria-label="Instance"><div class="icdlg">
     <h3 id="instdlgttl">Add instance</h3>
     <div class="f"><label>TITLE</label><input data-ia="t" placeholder="orders · main"></div>
-    <div class="f"><label>URL</label><input data-ia="u" placeholder="https://192.168.1.62:8440"></div>
+    <div class="f"><label>URL</label><input data-ia="u" placeholder="https://192.0.2.1:8440"></div>
     <div class="row2">
       <div class="f"><label>LOGIN</label><input data-ia="l" autocomplete="off" spellcheck="false"></div>
       <div class="f"><label>PASSWORD</label><input data-ia="p" type="password" autocomplete="off"></div>
@@ -4412,7 +4412,7 @@ function instCur(){
   })[0];
 }
 function instStatus(x){ return x.ok==='ok'?'ok':x.ok==='bad'?'bad':'q'; }
-function instSelfEntry(){ var u=location.origin; return INSTS.filter(function(x){ return x.u===u; })[0]; }
+function instSelfEntry(){ var u=location.origin; return INSTS.filter(function(x){ try{ return x.u&&new URL(x.u,location.href).origin===u; }catch(e){ return false; } })[0]; }
 function selfTitle(){ var e=instSelfEntry(); return (e&&e.t)||location.host||'claude-box'; }
 function instRender(){
   var cur=instCur();
@@ -4425,7 +4425,7 @@ function instRender(){
     var isSelf=x.selfOnly||x.u===location.origin;
     var idx=x.selfOnly?-1:INSTS.indexOf(x);
     var isCur=(cur&&cur===x)||(!cur&&isSelf);
-    h+='<div class="inst"'+(isSelf?' data-icur="1"':'')+(x.selfOnly?'':' data-i="'+idx+'"')+' title="'+esc(x.u||'')+'"><span class="dot '+instStatus(x)+'"></span><div class="col"><div class="nm">'+esc(x.t||x.u||'')+'</div><div class="ur">'+esc((x.u||'').replace(/^https?:\/\//,''))+'</div></div>'+
+    h+='<div class="inst"'+(isSelf?' data-icur="1"':'')+' data-i="'+(x.selfOnly?-1:idx)+'" title="'+esc(x.u||'')+'"><span class="dot '+instStatus(x)+'"></span><div class="col"><div class="nm">'+esc(x.t||x.u||'')+'</div><div class="ur">'+esc((x.u||'').replace(/^https?:\/\//,''))+'</div></div>'+
       (isCur?'<span class="cur">this</span>':'<span class="cur" style="display:none"></span>')+'<span class="pen" data-iedit="'+(isSelf?'M':idx)+'">✎</span></div>';
   });
   h+='<div class="add" data-iadd="1">＋ Add instance</div>';
@@ -4437,9 +4437,9 @@ function instClose(){ $('ipop').classList.remove('on'); $('instbtn').classList.r
 function instToggle(){ if($('ipop').classList.contains('on')) instClose(); else instOpen(); }
 $('instbtn').addEventListener('click', function(e){ e.stopPropagation(); instToggle(); });
 document.addEventListener('click', function(e){
-  if(!e.target.closest('#ipop') && !e.target.closest('#instbtn')) instClose();
+  if(!e.target.closest('#ipop') && !e.target.closest('#instbtn') && !e.target.closest('#instadlg')) instClose();
 });
-document.addEventListener('keydown', function(e){ if(e.key==='Escape') instClose(); });
+document.addEventListener('keydown', function(e){ if(e.key==='Escape'){ if($('instadlg').classList.contains('on')) instDlgClose(); else instClose(); } });
 $('ipop').addEventListener('click', function(e){
   var ed=e.target.closest('[data-iedit]');
   if(ed){ e.stopPropagation(); var v=ed.getAttribute('data-iedit'); if(v==='M') instManage(); else instDialog(+v); return; }
@@ -4448,7 +4448,7 @@ $('ipop').addEventListener('click', function(e){
   if(e.target.closest('[data-iexp]')){ instExport(); return; }
   if(e.target.closest('[data-iimp]')){ instImport(); return; }
   var row=e.target.closest('.inst');
-  if(row){ var x=INSTS[+row.getAttribute('data-i')]; if(!x||!x.u) return;
+  if(row){ var xi=+row.getAttribute('data-i'); var x=INSTS[xi]; if(xi<0||!x||!x.u) return;
     if(e.ctrlKey||e.metaKey) window.open(x.u,'_blank','noopener'); else location.href=x.u; }
 });
 function instStat(t){ var s=$('istat'); if(s) s.textContent=t||''; }
@@ -4469,9 +4469,8 @@ function instDialog(i, manageCur){   // i=-1: add, else edit INSTS[i]; manageCur
   $('iverdict').textContent='— verifies the login:password against that box';
 }
 function instManage(){   // the current box: a title, optional credentials for Check, no delete
-  var e=instSelfEntry(), i=INSTS.indexOf(e);
-  if(i<0){ INSTS.push({ t:location.host||'claude-box', u:location.origin, l:'', p:'' }); i=INSTS.length-1; }
-  instDialog(i, true);
+  var e=instSelfEntry();
+  instDialog(e?INSTS.indexOf(e):-1, true);
 }
 function instDlgClose(){ $('instadlg').classList.remove('on'); }
 function instCheck(){
@@ -4489,9 +4488,11 @@ function instCheck(){
     .catch(function(){ v.textContent='✗ unreachable (update the other box)'; });
 }
 function instDlgSave(){
-  var i=+$('instadlg').dataset.edit;
+  var i=+$('instadlg').dataset.edit, isCur=$('instadlg').dataset.cur==='1';
   var q=function(n){ return $('instadlg').querySelector('[data-ia="'+n+'"]').value; };
-  var u=q('u').trim(); if(!u){ instDlgClose(); return; }
+  var u=isCur?location.origin:q('u').trim();
+  if(!u){ $('iverdict').textContent='Enter the URL first.'; return; }
+  if(!isCur){ try{ var pu=new URL(u); if(pu.protocol!=='http:'&&pu.protocol!=='https:') throw new Error('scheme'); }catch(e){ $('iverdict').textContent='URL must start with http:// or https://'; return; } }
   var x={ t:q('t').trim()||u.replace(/^https?:\/\//,''), u:u, l:q('l'), p:q('p') };
   if(i>=0){ x.ok=INSTS[i]&&INSTS[i].ok; INSTS[i]=x; } else INSTS.push(x);
   instSave(); instRender(); instDlgClose();
@@ -4503,6 +4504,7 @@ function instDlgDel(){
   instDlgClose();
 }
 $('instadlg').addEventListener('click', function(e){
+  if(e.target.id==='instadlg'){ instDlgClose(); return; }
   var a=e.target.closest('[data-iact]');
   if(!a) return;
   var act=a.getAttribute('data-iact');
@@ -4519,8 +4521,11 @@ function instImport(){
       try{
         var o=JSON.parse(txt||'{}'), a=Array.isArray(o)?o:(o.instances||[]);
         if(!Array.isArray(a)) throw new Error('bad');
-        INSTS=a.filter(function(x){ return x&&x.u; });
-        instSave(); instRender(); instStat('Imported '+INSTS.length+' instance(s)');
+        var added=0;
+        a.filter(function(x){ return x&&x.u; }).forEach(function(x){
+          if(!INSTS.some(function(y){ return y.u===x.u; })){ INSTS.push(x); added++; }
+        });
+        instSave(); instRender(); instStat('Imported '+added+' new, kept '+INSTS.length);
       }catch(e){ instStat('Nothing to import — copy a list on another box first'); }
     }, function(){ instStat('Clipboard is not available here'); });
 }
