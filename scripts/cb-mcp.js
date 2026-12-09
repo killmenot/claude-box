@@ -6,15 +6,18 @@
 //     The file is copied to a snapshot (so an earlier version stays viewable after the file is
 //     rewritten); the launcher sees the call in the chat stream and opens the panel.
 // Snapshots: ~/.claude/web-artifacts/<16 hex of the path's sha1>/<epoch ms>-<6 hex>.<ext>
-// Instructions: which Grafana MCP server is which (GRAFANA_INSTANCES and their labels, see
-// grafana-instances.js); none when the box has no Grafana.
+// Instructions: which Grafana or Sentry MCP server is which (GRAFANA_INSTANCES / SENTRY_INSTANCES
+// and their labels, see grafana-instances.js / sentry-instances.js); none when the box has neither.
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
 // a broken helper must not take show_artifact down with it
 function instructions() {
-  try { return require('./grafana-instances.js').instructions(process.env); } catch (_) { return ''; }
+  const parts = [];
+  try { parts.push(require('./grafana-instances.js').instructions(process.env)); } catch (_) {}
+  try { parts.push(require('./sentry-instances.js').instructions(process.env)); } catch (_) {}
+  return parts.filter(Boolean).join('\n\n');
 }
 
 const HOME = process.env.HOME || '/home/node';

@@ -2734,6 +2734,7 @@ var SET_SECS=[
   {id:'github', label:'GitHub', ic:'<circle cx="6" cy="6" r="2.2"/><circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="9" r="2.2"/><path d="M6 8.2v7.6M18 11.2c0 3.5-4 3.3-10.2 5.3"/>'},
   {id:'jira', label:'Jira', ic:'<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 9h6v6H9z"/>'},
   {id:'grafana', label:'Grafana', ic:'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'},
+  {id:'sentry', label:'Sentry', ic:'<path d="M12 3l7 3v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"/><path d="M9.2 12.2l2 2 3.6-3.9"/>'},
   {id:'traffic', label:'Model traffic', ic:'<path d="M3 12h4l3 8 4-16 3 8h4"/>'},
   {id:'storage', label:'Storage', ic:'<ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3"/>'}
 ];
@@ -2753,6 +2754,7 @@ function refreshSetDots(){
   loadModels().then(function(l){ if(l) setDot('models', modelsReady(l)); }, function(){});
   fetch('/jira-auth').then(function(r){ return r.json(); }).then(function(s){ setDot('jira', !!s.connected); }, function(){});
   loadGrafana().then(grafanaDot, function(){});
+  loadSentry().then(sentryDot, function(){});
 }
 function modelsReady(l){ var p=(l.default||'').split('/')[0]; return (l.providers||[]).some(function(x){ return x.id===p && x.connected; }); }
 function openSettings(sec){
@@ -2767,7 +2769,7 @@ function showSetSec(id){
   var s=SET_SECS.filter(function(x){ return x.id===id; })[0];
   $('setttl').textContent=s.label;
   var body=$('setbody'); body.innerHTML=''; body.scrollTop=0;
-  ({general:setGeneral, models:setModels, access:setAccess, github:setGitHub, jira:setJira, grafana:setGrafana, traffic:setTraffic, storage:setStorage})[id](body);
+  ({general:setGeneral, models:setModels, access:setAccess, github:setGitHub, jira:setJira, grafana:setGrafana, sentry:setSentry, traffic:setTraffic, storage:setStorage})[id](body);
 }
 function secHtml(title, sub, inner){ return '<section class="ssec"><h3>'+title+'</h3>'+(sub?'<p>'+sub+'</p>':'')+(inner||'')+'</section>'; }
 function setGeneral(body){
@@ -2885,6 +2887,29 @@ function setGrafana(body){
       return '<div class="srow col"><div class="srt"><b>'+esc(x.id)+'</b><span class="pill no">Not set up</span></div><div class="sdesc">'+esc(x.why)+'</div></div>';
     }).join('');
   }, function(){ var box=$('setgraf'); if(box) box.innerHTML='<div class="srow ferr">Could not load the Grafana list.</div>'; });
+}
+// ---- Sentry: the box's Sentry orgs/accounts from its env file (SENTRY_INSTANCES), each checked
+// live by the box with its token; the page sees the label, MCP server and URL, never the token
+var SENTRY_STATE={ok:['ok','Connected'], auth:['no','Token rejected'], down:['no','Unreachable']};
+function loadSentry(){ return fetch('/sentry').then(function(r){ return r.json(); }); }
+function sentryDot(o){ var l=(o&&o.instances)||[]; setDot('sentry', l.length?l.every(function(s){ return s.state==='ok'; }):undefined); }
+function setSentry(body){
+  body.innerHTML=secHtml('Sentry','Claude reads issues, releases and performance through one MCP server per Sentry org or account. They come from the box\'s env file; the box checks each one with its token, which never leaves the box.',
+    '<div class="scard" id="setsentry"><div class="srow muted">Checking…</div></div>')+
+    secHtml('Add or change one','In the box\'s env file, then restart the box. List ids in <code>SENTRY_INSTANCES=ru-backend,ru-mobile</code> and give each id an auth token of that account (<code>SENTRY_RU_BACKEND_AUTH_TOKEN</code>), an optional org scope (<code>SENTRY_RU_BACKEND_ORG=backend</code>, or <code>org/project</code>), a label and, for a self-hosted Sentry, <code>SENTRY_RU_BACKEND_URL</code>. Prod and staging are environments inside one org: one server covers both.','');
+  loadSentry().then(function(o){
+    var box=$('setsentry'); if(!box) return;
+    var l=(o&&o.instances)||[], sk=(o&&o.skipped)||[];
+    sentryDot(o);
+    if(!l.length && !sk.length){ box.innerHTML='<div class="srow muted">No Sentry instances in this box.</div>'; return; }
+    box.innerHTML=l.map(function(s){
+      var st=SENTRY_STATE[s.state]||['no',s.state];
+      return '<div class="srow col"><div class="srt"><b>'+esc(s.label)+'</b><span class="pill '+st[0]+'"'+(s.detail?' title="'+esc(s.detail)+'"':'')+'>'+st[1]+'</span></div>'+
+        '<div class="sdesc"><code>'+esc(s.server)+'</code> · <a href="'+esc(s.url)+'" target="_blank" rel="noopener noreferrer">'+esc(s.url)+'</a>'+(s.org?' · org <code>'+esc(s.org)+'</code>':'')+(s.detail?' · '+esc(s.detail):'')+'</div></div>';
+    }).join('')+sk.map(function(x){
+      return '<div class="srow col"><div class="srt"><b>'+esc(x.id)+'</b><span class="pill no">Not set up</span></div><div class="sdesc">'+esc(x.why)+'</div></div>';
+    }).join('');
+  }, function(){ var box=$('setsentry'); if(box) box.innerHTML='<div class="srow ferr">Could not load the Sentry list.</div>'; });
 }
 function setTraffic(body){
   body.innerHTML=secHtml('Model traffic','Off by default. When on, every session records what went to the model and back, the commands and file changes it made, and the hosts it connected to. Sessions on GLM, Abliteration or a custom endpoint are not recorded.',

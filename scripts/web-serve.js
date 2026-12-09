@@ -136,9 +136,15 @@ function seedDefaults() {
     // a removed id's server goes, a "grafana-*" server the user added by hand stays
     const skipped = require('./grafana-instances.js').sync(config.mcpServers, mcp.mcpServers.grafana, env);
     for (const s of skipped) warn(`GRAFANA_INSTANCES: "${s.id}" skipped: ${s.why}`);
+    // SENTRY_INSTANCES: one "sentry-<id>" server per org or account (sentry-instances.js), running
+    // the image's sentry-mcp; a removed id's server goes, a "sentry-*" one the user added stays
+    const sskipped = require('./sentry-instances.js').sync(config.mcpServers, env);
+    for (const s of sskipped) warn(`SENTRY_INSTANCES: "${s.id}" skipped: ${s.why}`);
   }
   // MCP_ATLASSIAN=0 in .env (the wizard asks) keeps the Atlassian server out of this box
   if (env.MCP_ATLASSIAN === '0') delete config.mcpServers.atlassian;
+  // MCP_SENTRY=0 in .env keeps the plain OAuth "sentry" server out (SENTRY_INSTANCES ones stay)
+  if (env.MCP_SENTRY === '0') delete config.mcpServers.sentry;
   // an OAuth token in .env: skip the first-run login wizard (Claude Code ignores it during onboarding)
   if (env.CLAUDE_CODE_OAUTH_TOKEN) config.hasCompletedOnboarding = true;
   writeJson(configFile, config);

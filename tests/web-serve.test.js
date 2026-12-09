@@ -64,6 +64,22 @@ test('GRAFANA_INSTANCES: a grafana-<id> server per instance, gone when its id is
   } finally { for (const k of keys) delete process.env[k]; }
 });
 
+test('SENTRY_INSTANCES: a sentry-<id> server per instance, gone when its id is dropped', () => {
+  const keys = ['SENTRY_INSTANCES', 'SENTRY_RU_SERVICES_AUTH_TOKEN', 'SENTRY_RU_SERVICES_ORG'];
+  Object.assign(process.env, { SENTRY_INSTANCES: 'ru-services', SENTRY_RU_SERVICES_AUTH_TOKEN: 'tok-secret-2', SENTRY_RU_SERVICES_ORG: 'services' });
+  try {
+    seedDefaults();
+    let c = read('.claude.json');
+    assert.ok(c.mcpServers['sentry-ru-services']);
+    assert.deepStrictEqual(c.mcpServers['sentry-ru-services'].args.slice(2), ['sentry-mcp', '--org', 'services']);
+    assert.ok(!JSON.stringify(c).includes('tok-secret-2'));
+    delete process.env.SENTRY_INSTANCES;
+    seedDefaults();
+    c = read('.claude.json');
+    assert.ok(!c.mcpServers['sentry-ru-services']);
+  } finally { for (const k of keys) delete process.env[k]; }
+});
+
 test('default deny rules reach an existing settings.json, the user\'s own stay', () => {
   fs.writeFileSync(path.join(tmp, '.claude/settings.json'), JSON.stringify({ permissions: { deny: ['Read(./secret)'], allow: ['Bash(ls)'] } }));
   seedDefaults();

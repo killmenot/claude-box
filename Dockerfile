@@ -92,19 +92,23 @@ RUN mkdir -p /opt/claude-web-chat && cd /opt/claude-web-chat \
       "@anthropic-ai/claude-agent-sdk@${CLAUDE_AGENT_SDK_VERSION}" "ws@${WS_VERSION}" \
  && npm cache clean --force
 
-# Node MCP servers from claude-defaults/mcp.json (playwright, kubernetes), installed here instead of
-# being run through `npx -y`: every Claude session starts its own copy of each stdio server, and npx
-# kept an extra `npm exec` process (~80 MB) per session alive and asked the npm registry on every start.
+# Node MCP servers (playwright, kubernetes from claude-defaults/mcp.json; sentry-mcp for the
+# SENTRY_INSTANCES servers), installed here instead of being run through `npx -y`: every Claude
+# session starts its own copy of each stdio server, and npx kept an extra `npm exec` process
+# (~80 MB) per session alive and asked the npm registry on every start.
 # Own prefix and pinned versions, like the web chat above; the binaries are linked onto PATH.
 ARG PLAYWRIGHT_MCP_VERSION=0.0.86
 ARG MCP_SERVER_KUBERNETES_VERSION=4.2.3
+ARG SENTRY_MCP_VERSION=4.7.0
 RUN mkdir -p /opt/mcp-servers && cd /opt/mcp-servers \
  && echo '{"name":"claude-box-mcp-servers","private":true}' > package.json \
  && npm install --omit=dev --no-audit --no-fund \
       "@playwright/mcp@${PLAYWRIGHT_MCP_VERSION}" "mcp-server-kubernetes@${MCP_SERVER_KUBERNETES_VERSION}" \
+      "@sentry/mcp-server@${SENTRY_MCP_VERSION}" \
  && npm cache clean --force \
  && ln -sf /opt/mcp-servers/node_modules/.bin/playwright-mcp /usr/local/bin/playwright-mcp \
- && ln -sf /opt/mcp-servers/node_modules/.bin/mcp-server-kubernetes /usr/local/bin/mcp-server-kubernetes
+ && ln -sf /opt/mcp-servers/node_modules/.bin/mcp-server-kubernetes /usr/local/bin/mcp-server-kubernetes \
+ && ln -sf /opt/mcp-servers/node_modules/.bin/sentry-mcp /usr/local/bin/sentry-mcp
 
 # The built-in browser for the Browser tab — only when built by `./claude-box --browser` (BROWSER=1):
 # Chromium on a virtual display (Xvfb), shown through x11vnc + noVNC (pinned, its ES modules only).

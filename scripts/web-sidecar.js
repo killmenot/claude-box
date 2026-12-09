@@ -427,6 +427,13 @@ const handler = (req, res) => {
         .then((o) => json(res, 200, o), (e) => json(res, 500, { error: String(e.message || e) }));
       return;
     }
+    if (path === '/sentry' && req.method === 'GET') {
+      // Settings > Sentry: the box's Sentry orgs/accounts (SENTRY_INSTANCES) with a live check;
+      // labels, servers and URLs only, never a token
+      require('./sentry-instances.js').status(process.env)
+        .then((o) => json(res, 200, o), (e) => json(res, 500, { error: String(e.message || e) }));
+      return;
+    }
     if (path === '/jira-auth') {
       // Drive `claude mcp login atlassian` for the onboarding step: start → {url}; paste the
       // redirected URL back in → the login completes; status → is the server connected now.
