@@ -13,6 +13,7 @@
 //   /inbox       -> the coordinator's cards: GET list, POST /inbox/act {token, op: send|seen|later|allow|deny} (web-inbox.js)
 //   /tasks       -> task workspaces: GET list, POST /tasks/{open,archive,reopen,refresh,forget,add-repos,repo-add}
 //   /auth        -> web login: GET /auth/state, POST /auth/password {user, password, current} (web-auth.js)
+//   /ssh         -> the box's ssh-agent: GET /ssh/status, POST /ssh/unlock {passphrase} (web-ssh.js)
 //   /git         -> GitHub via gh: GET /git/status, GET /git/repos, POST /git/{login,login/cancel,logout,identity} (web-git.js)
 //   /models      -> model providers: GET list, POST {act: key|remove|default} (web-models.js); /model: the wizard's step
 //   /claude-auth -> Claude sign-in from the UI (claude auth login): POST {act: start|paste|cancel}, GET status
@@ -40,6 +41,7 @@ const browser = require('./web-browser.js');
 // tmux session's name; the Browser tab uses the token
 browser.setKeyResolver((k) => { try { const r = registry.list().find((x) => x.token === k || x.name === k || x.tmuxSession === k); return r ? r.token : k; } catch (_) { return k; } });
 const context = require('./web-context.js');
+const sshAgent = require('./web-ssh.js');
 const guard = webGuard.makeGuard();
 
 // The address the listeners bind to inside the container. WEB_LISTEN_ADDR is set only by the
@@ -126,6 +128,9 @@ try {
   brief = require(process.env.WEB_BRIEF_MODULE || './web-brief.js');
   if (chat && chat.getSdk) brief.init({ chat, registry, context, inbox, bgModel, wire });
 } catch (e) { console.error('brief disabled:', e.message); }
+let prs = null;       // the session's PR tab: cached gh-backed PR views (web-prs.js)
+try { prs = require(process.env.WEB_PRS_MODULE || './web-prs.js'); prs.init(); }
+catch (e) { console.error('prs disabled:', e.message); }
 // small JSON request bodies only
 function readJson(req, limit, cb) {
   let body = '', big = false;
@@ -229,8 +234,18 @@ const handler = (req, res) => {
     // nothing served here may be framed by another site (the proxied terminal included)
     res.setHeader('x-frame-options', 'SAMEORIGIN');
     res.setHeader('content-security-policy', "frame-ancestors 'self'");
+    // the instances switcher's Check (another box's page) probes this endpoint cross-origin with
+    // Basic credentials; a preflight never carries credentials, so it must pass before the auth check
+    if (req.method === 'OPTIONS' && String(req.url || '').split('?')[0] === '/auth/state') {
+      res.writeHead(204, { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, OPTIONS',
+        'access-control-allow-headers': 'authorization', 'access-control-max-age': '86400' });
+      res.end(); return;
+    }
     const a = auth(req);
     if (!a.ok) {
+      // the instances switcher's Check reads the verdict (200 vs 401) from another box's page:
+      // without ACAO the browser turns the 401 into an opaque CORS failure ("unreachable")
+      if (String(req.url || '').split('?')[0] === '/auth/state') res.setHeader('access-control-allow-origin', '*');
       if (a.status === 429) {
         res.writeHead(429, { 'retry-after': String(a.retry), 'content-type': 'text/plain' });
         res.end('too many failed logins, try again in ' + Math.ceil(a.retry / 60) + ' min'); return;
@@ -265,6 +280,10 @@ const handler = (req, res) => {
       try { items = context.forSession(file, cwd); } catch (e) { console.error('context:', e.message); }
       json(res, 200, { items });
       return;
+    }
+    if (path === '/pr/view' || path === '/pr/view/files') {   // the PR tab (web-prs.js)
+      if (!prs) { json(res, 503, { enabled: false, error: 'prs module not loaded' }); return; }
+      prs.route(path, req, res); return;
     }
     if (path === '/brief' || path === '/brief/act' || path === '/brief/refresh' || path === '/brief/runs' || path.startsWith('/brief/runs/')) {   // the session brief (web-brief.js)
       if (!brief) { json(res, 503, { enabled: false, error: 'brief module not loaded' }); return; }
@@ -530,6 +549,7 @@ const handler = (req, res) => {
       return;
     }
     if (path === '/auth/state') {
+      res.setHeader('access-control-allow-origin', '*');
       json(res, 200, { configured: authStore.configured(), fromEnv: authStore.fromEnv(), user: authStore.configured() ? authStore.user() : '' });
       return;
     }
@@ -557,6 +577,11 @@ const handler = (req, res) => {
       webGit.repos(force).then((r) => json(res, 200, r), (e) => json(res, 502, { error: String(e.message || e) })); return;
     }
     if (path === '/git/status') { webGit.status().then((s) => json(res, 200, s), (e) => json(res, 500, { error: String(e.message || e) })); return; }
+    if (path === '/ssh/status') { sshAgent.status().then((s) => json(res, 200, s), (e) => json(res, 500, { error: e.message })); return; }
+    if (path === '/ssh/unlock' && req.method === 'POST') {
+      readJson(req, 4096, (o) => { sshAgent.unlock(o).then((s) => json(res, 200, s), (e) => json(res, 400, { error: e.message })); });
+      return;
+    }
     if (path.startsWith('/git/') && req.method === 'POST') {
       if (path === '/git/login') { json(res, 200, webGit.start()); return; }
       if (path === '/git/login/cancel') { json(res, 200, webGit.cancel()); return; }

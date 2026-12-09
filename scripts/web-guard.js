@@ -72,6 +72,11 @@ function makeGuard(opts) {
     const site = String(h['sec-fetch-site'] || '').toLowerCase();
     if (site === 'cross-site' || site === 'same-site') {
       const mode = String(h['sec-fetch-mode'] || '').toLowerCase();
+      // the instances switcher's Check probes another box's /auth/state with Basic credentials;
+      // a same-site cors GET/OPTIONS must reach the auth check instead of dying here (cross-site
+      // pages stay blocked, and the auth check + login rate limit still apply)
+      const gpath = String(req.url || '').split('?')[0];
+      if (gpath === '/auth/state' && (method === 'GET' || method === 'OPTIONS') && mode === 'cors' && site === 'same-site') return null;
       const dest = String(h['sec-fetch-dest'] || '').toLowerCase();
       const topLevelNav = !upgrade && (method === 'GET' || method === 'HEAD') && mode === 'navigate' && (dest === 'document' || dest === '');
       if (!topLevelNav) return 'cross-site request';

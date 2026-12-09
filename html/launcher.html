@@ -58,7 +58,51 @@
 
   /* ---------- sidebar ---------- */
   #side{display:flex;flex-direction:column;min-height:0;background:var(--paper);border-right:1px solid var(--line);font-size:14px;line-height:1.45}
-  .side-head{display:flex;align-items:center;justify-content:space-between;padding:14px 14px 10px}
+  .side-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:14px 14px 10px;position:relative}
+  /* instances switcher: the chip in the header, the floating panel, the add/edit dialog */
+  .ichip{display:inline-flex;align-items:center;gap:7px;min-width:0;flex:1;border:1px solid var(--line);background:var(--panel);border-radius:9px;padding:5px 9px;font:600 12.5px var(--sans);color:var(--ink);cursor:pointer;text-align:left}
+  .ichip:hover{background:var(--hover)}
+  .ichip.on{border-color:var(--iris);background:var(--tint)}
+  .ichip .gi{color:var(--iris);flex:none;font-size:12px}
+  .ichip .gnm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ichip .chev{margin-left:auto;color:var(--mute);font-size:10px;flex:none;transition:transform .15s}
+  .ichip.open .chev{transform:rotate(180deg)}
+  #ipop{position:absolute;top:calc(100% + 4px);left:14px;right:12px;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 32px rgba(16,17,22,.2);padding:6px;z-index:60;display:none}
+  #ipop.on{display:block}
+  #ipop .inst-empty{color:var(--mute);font:12.5px var(--sans);padding:8px 9px}
+  #ipop .inst{display:flex;align-items:center;gap:9px;padding:7px 9px;border-radius:9px;cursor:pointer}
+  #ipop .inst:hover{background:var(--hover)}
+  #ipop .dot{width:8px;height:8px;border-radius:50%;flex:none;background:var(--needs)}
+  #ipop .dot.ok{background:var(--ok)}
+  #ipop .dot.bad{background:var(--bad)}
+  #ipop .dot.q{background:var(--needs)}
+  #ipop .col{min-width:0}
+  #ipop .nm{font:600 13px var(--sans);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #ipop .ur{color:var(--mute);font:10.5px var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #ipop .cur{margin-left:auto;font:600 10px var(--sans);color:var(--iris);background:var(--tint);border-radius:8px;padding:2px 7px;flex:none}
+  #ipop .pen{margin-left:auto;color:var(--mute);font-size:13px;display:none;flex:none}
+  #ipop .inst:hover .cur{display:none}
+  #ipop .inst:hover .pen{display:inline}
+  #ipop .add{display:flex;align-items:center;gap:9px;padding:8px 9px;margin-top:4px;border-top:1px solid var(--line);color:var(--iris);font:600 12.5px var(--sans);cursor:pointer;border-radius:9px}
+  #ipop .add:hover{background:var(--hover)}
+  #ipop .irow2{display:flex;gap:12px;padding:7px 9px 2px;font:500 11.5px var(--sans);color:var(--slate)}
+  #ipop .irow2 span{cursor:pointer}
+  #ipop .irow2 span:hover{color:var(--iris)}
+  #ipop .istat{margin-left:auto;color:var(--mute);font-size:10.5px;text-align:right;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:55%}
+  #instadlg{position:fixed;inset:0;background:var(--backdrop);display:none;place-items:center;z-index:100}
+  #instadlg.on{display:grid}
+  #instadlg .icdlg{display:block;width:420px;max-width:92vw;background:var(--panel);border-radius:14px;padding:18px 20px;box-shadow:0 18px 50px rgba(16,17,22,.3)}
+  #instadlg h3{margin:0 0 14px;font:600 16px var(--sans)}
+  #instadlg .f{margin-bottom:10px}
+  #instadlg .f label{display:block;font:600 11px var(--sans);color:var(--slate);margin-bottom:4px}
+  #instadlg .f input{width:100%;border:1px solid var(--line);border-radius:8px;padding:8px 10px;font:13.5px var(--sans);color:var(--ink);background:var(--paper)}
+  #instadlg .f input:focus{outline:none;border-color:var(--iris)}
+  #instadlg .row2{display:flex;gap:10px}
+  #instadlg .row2 .f{flex:1}
+  #instadlg .iverdict{display:flex;align-items:center;gap:8px;font:12.5px var(--sans);color:var(--slate);margin:4px 0 14px;min-height:20px}
+  #instadlg .ifoot{display:flex;gap:10px;align-items:center}
+  #instadlg .btn.danger{color:var(--bad)}
+  #instadlg .ifoot .del{margin-right:auto}
   .brand{display:inline-flex;align-items:center;gap:8px;font-family:var(--display);font-size:18px;font-weight:700;letter-spacing:-.025em;color:var(--ink)}
   .brand-mark{height:22px;width:22px;flex-shrink:0}
   .brand b{font-family:var(--mono);font-weight:600;color:var(--iris)}
@@ -308,6 +352,54 @@
   .bpill button{border:0;background:var(--iris);color:#fff;font:600 12px var(--sans);padding:4px 10px;border-radius:999px;cursor:pointer}
   #views .chat{position:absolute;inset:0;display:none;flex-direction:column}
   #views .chat.on{display:flex}
+  /* the PR tab: chips, the card, review threads and file diffs (data from web-prs.js) */
+  #prv{position:absolute;inset:0;display:none;overflow:auto;padding:18px 22px 40px}
+  #prv.on{display:block}
+  #prv .prchips{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
+  #prv .pchip{display:inline-flex;align-items:center;gap:6px;max-width:340px;background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:7px 12px;font:500 12.5px var(--sans);color:var(--slate);cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #prv .pchip:hover{border-color:var(--focus)}
+  #prv .pchip.on{border-color:var(--iris);color:var(--ink)}
+  #prv .prempty,#prv .prhint,#prv .prload{color:var(--mute);font:14px var(--sans);padding:28px 0;text-align:center}
+  #prv .pcard{background:var(--panel);border:1px solid var(--line);border-radius:11px;margin-bottom:4px}
+  #prv .pchead{display:flex;align-items:center;gap:9px;padding:11px 14px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+  #prv .pcttl{font:600 14.5px var(--sans);color:var(--ink)}
+  #prv .pcmeta{margin-left:auto;color:var(--mute);font:12px var(--sans)}
+  #prv .pcmeta .mo{font-family:var(--mono)}
+  #prv .pcbody{padding:12px 14px}
+  #prv .pills{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 10px}
+  #prv .pill{font:600 11.5px var(--sans);border-radius:12px;padding:2px 9px;background:var(--hover);color:var(--slate);white-space:nowrap}
+  #prv .pill.bad{background:var(--bad-bg);color:var(--bad)}
+  #prv .pill.ok{background:var(--add);color:var(--addt)}
+  #prv .pill.warn{background:var(--warn-bg);color:var(--needs)}
+  #prv .pill.tint{background:var(--tint);color:var(--iris-d)}
+  #prv .pdesc{color:var(--body);font:13.5px/1.5 var(--sans);white-space:pre-wrap}
+  #prv .conflict{border:1px solid var(--bad);background:var(--bad-bg);color:var(--bad);border-radius:9px;padding:9px 12px;font:13px var(--sans);margin:0 0 12px}
+  #prv .sec{font:600 13.5px var(--sans);color:var(--ink);margin:16px 0 8px;display:flex;gap:8px;align-items:center}
+  #prv .thr{border:1px solid var(--line);border-radius:9px;margin:0 0 10px;overflow:hidden;background:var(--panel)}
+  #prv .thr.res{opacity:.72}
+  #prv .thrhead{display:flex;align-items:center;gap:8px;padding:8px 12px;background:var(--hover);font:12.5px var(--sans);color:var(--slate);flex-wrap:wrap}
+  #prv .topen{color:var(--needs);font-weight:600}
+  #prv .tres{color:var(--ok);font-weight:600}
+  #prv .thrc{padding:10px 12px;border-top:1px solid var(--line);font:13px var(--sans);color:var(--body)}
+  #prv .thrc b{color:var(--ink)}
+  #prv .fa{border:1px solid var(--line);border-radius:9px;margin:0 0 8px;overflow:hidden;background:var(--panel)}
+  #prv .fah{display:flex;align-items:center;gap:9px;padding:9px 12px;cursor:pointer;font:12.5px var(--mono);color:var(--body)}
+  #prv .fah:hover{background:var(--hover)}
+  #prv .fah .car{color:var(--mute)}
+  #prv .fa.open .fah .car{transform:rotate(90deg)}
+  #prv .fa .fstat{margin-left:auto;font:11px var(--mono);white-space:nowrap}
+  #prv .fa .pvw{display:flex;gap:4px;align-items:center;margin-left:8px;font:11.5px var(--sans);color:var(--slate);cursor:pointer}
+  #prv .fa .fb{display:none;border-top:1px solid var(--line);padding:8px;overflow-x:auto}
+  #prv .fa.open .fb{display:block}
+  #prv .diff{font:12px/1.55 var(--mono);border:1px solid var(--line);border-radius:7px;overflow:hidden}
+  #prv .dl{display:flex;white-space:pre}
+  #prv .dl .no{width:44px;flex:none;text-align:right;padding:0 8px 0 0;color:var(--mute);user-select:none;background:var(--codebg)}
+  #prv .dl .tx{padding:0 10px;flex:1;overflow-x:auto;color:var(--body)}
+  #prv .dl.add .tx{background:var(--add);color:var(--addt)}
+  #prv .dl.del .tx{background:var(--del);color:var(--delt)}
+  #prv .dl.hunk .tx{background:var(--hover);color:var(--slate)}
+  #prv .pfoot{display:flex;gap:10px;margin-top:14px}
+
   #fmhost{position:absolute;inset:0;overflow:auto;padding:24px;display:none}
   #fmhost.on{display:block}
   #fmhost .inner{max-width:980px;margin:0 auto}
@@ -603,6 +695,17 @@
   @media (max-width:760px){ #wired{padding:0} #wired .wbox{border-radius:0} #wired .wrun{flex-wrap:wrap;row-gap:2px} #wired .wrun .mt{flex:1 1 100%;padding-left:62px;white-space:normal} }
   /* first visit: pick a login, then (optionally) connect GitHub */
   /* ---------- New session dialog: what the session is about, then its repositories ---------- */
+  #sshd{position:fixed;inset:0;z-index:61;background:var(--backdrop);display:none;align-items:flex-start;justify-content:center;padding:14vh 16px 16px}
+  #sshd.on{display:flex}
+  #sshd .sshbox{width:min(440px,100%);background:var(--panel);border:1px solid var(--line);border-radius:16px;box-shadow:0 24px 64px rgba(14,17,22,.28);padding:20px 22px}
+  #sshd h2{margin:0 0 6px;font:700 20px/1.2 var(--display);color:var(--ink)}
+  #sshd p{margin:0 0 14px;color:var(--slate);font-size:13.5px;line-height:1.45}
+  #sshd input.masked{-webkit-text-security:disc;text-security:disc}
+  #sshd input{width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:10px;padding:10px 12px;font:15px var(--sans);color:var(--ink);background:var(--panel)}
+  #sshd input:focus{outline:2px solid var(--iris);outline-offset:-1px;border-color:transparent}
+  #sshd .err{min-height:18px;margin:8px 0 0;color:var(--red,#d14);font-size:13px}
+  #sshd .bt{display:flex;justify-content:flex-end;gap:8px;margin-top:8px}
+  #sshbtn{color:var(--amber,#b7791f)}
   #taskd{position:fixed;inset:0;z-index:60;background:var(--backdrop);display:none;align-items:flex-start;justify-content:center;padding:6vh 16px 16px}
   #taskd.on{display:flex}
   #taskd .tbox{width:min(660px,100%);max-height:88vh;display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line);border-radius:16px;box-shadow:0 24px 64px rgba(14,17,22,.28)}
@@ -1190,7 +1293,7 @@
 </style></head><body><div class="app" id="app">
 
 <aside id="side">
-  <div class="side-head"><div class="brand"><svg class="brand-mark" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="claude-box"> <g fill="none" stroke="#5B5BD6" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"> <path d="M19 14 H13 V50 H19"/> <path d="M45 14 H51 V50 H45"/> </g> <g transform="translate(20 20) scale(0.024)"> <path fill="#D97757" d="M474.0000305,1000L449,981l-14.0000305-31.000061L449,888l16-80
+  <div class="side-head"><svg class="brand-mark" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="claude-box"> <g fill="none" stroke="#5B5BD6" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"> <path d="M19 14 H13 V50 H19"/> <path d="M45 14 H51 V50 H45"/> </g> <g transform="translate(20 20) scale(0.024)"> <path fill="#D97757" d="M474.0000305,1000L449,981l-14.0000305-31.000061L449,888l16-80
  l13-63.999939L490,665l7.0000305-26L496,637l-4.9999695,1L431,720l-91,123l-72,76l-17,7.000061L221,911l3-28l17-24.000061
  l99-126.9998779L400.0000305,653L439,608l-1-6h-2l-264,172L125,780l-21-19l3-31l10-10l79-55l197-110l3-10l-3-5h-9.9999695
  l-33.000061-2L238,535l-97-4l-95-5l-24-5L0,491.0000305L2,476l20-12.9999695L51,465l63,5l94.9999847,6L278,480.0000305l102,11h16
@@ -1201,12 +1304,13 @@
  l-32.000061,57L691,443h7.000061L817,417.0000305l64.999939-11L958,393l35,16l4,16l-14.000061,34L901,479l-96,19l-143,34l-2,1l2,3
  l64,6l28,2h68l126.000061,9L981,575l19,26l-3,21l-51,25l-68-16l-160-38l-54-13h-8v4l46,45l83,75l105,97.000061l5,23.9998779
  L881.999939,845L868,843l-92-70l-36-31l-80-66.999939h-5V682l18,27.000061L771,856l5,45l-7,13.999939L743,924l-27-5l-58-80l-59-91
- l-48-81l-5,4l-29,302l-13,15L474.0000305,1000z"/> </g> </svg><span>claude-<b>box</b></span></div><button id="themebtn" class="iconbtn" type="button"></button></div>
+ l-48-81l-5,4l-29,302l-13,15L474.0000305,1000z"/> </g> </svg><button id="instbtn" class="ichip" type="button" title="Instances"><span class="gi">⇄</span><span class="gnm" id="instname"></span><span class="chev">▾</span></button><div id="ipop" class="ipop"></div><button id="themebtn" class="iconbtn" type="button"></button></div>
   <button id="newbtn" class="navbtn" type="button" title="The workspace folders: browse, open, upload"><span class="ico"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.6l2 2.2h8.4A1.5 1.5 0 0 1 21 8.7v9.8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/></svg></span>Workspace</button>
   <button id="taskbtn" class="navbtn" type="button" title="A session for a Jira issue or a topic, in its own folder with a worktree of each repository"><span class="ico">＋</span>New session</button>
   <button id="tmpbtn" class="navbtn" type="button" title="A throwaway session in a fresh folder under /workspace/tmp"><span class="ico">＋</span>New temp session</button>
   <button id="termbtn" class="navbtn" type="button" title="bash in the container (gh auth login, git, …)"><span class="ico" style="font:600 12px var(--mono)">&gt;_</span>Terminal</button>
   <button id="inboxbtn" class="navbtn" type="button" title="Sessions that need a look: questions, permissions, problems, finished work"><span class="ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5h13L22 12v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-6z"/></svg></span>Inbox<span class="ibadge hidden" id="ibadge"></span></button>
+  <button id="sshbtn" class="navbtn hidden" type="button" title="git signs commits with an ssh key that has a passphrase: unlock it once for every session until the box restarts"><span class="ico">🔑</span>Unlock signing key</button>
   <div class="searchbox">
     <span class="ico">⌕</span><input id="q" type="text" placeholder="Search history" autocomplete="off" title="Type and press Enter: sessions, folders and history (Cmd+K)">
   </div>
@@ -1261,6 +1365,13 @@
         <button class="btn ghost" type="button" id="swskip">Skip for now</button><button class="btn" type="button" id="swnext">Continue</button></div>
     </main>
   </div></div>
+  <div id="sshd" role="dialog" aria-modal="true" aria-label="Unlock signing key"><div class="sshbox" id="sshform">
+    <h2>Unlock signing key</h2>
+    <p>The passphrase of <b id="sshkey">your ssh key</b>. The key goes into the box's ssh-agent: every session and terminal signs commits with it until the box restarts. The passphrase is not stored.</p>
+    <input type="text" id="sshpass" class="masked" placeholder="Passphrase" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other">
+    <div class="err" id="ssherr"></div>
+    <div class="bt"><button class="btn ghost" type="button" id="sshcancel">Cancel</button><button class="btn" type="button" id="sshgo">Unlock</button></div>
+  </div></div>
   <div id="taskd" role="dialog" aria-modal="true" aria-label="New session"><div class="tbox">
     <div class="thead"><h2>New session</h2><button class="iconbtn" type="button" id="taskclose" aria-label="Close" title="Close">✕</button></div>
     <div class="tbody">
@@ -1293,17 +1404,30 @@
       <div class="sbody" id="setbody"></div></main>
   </div></div>
 
+  <div id="instadlg" role="dialog" aria-modal="true" aria-label="Instance"><div class="icdlg">
+    <h3 id="instdlgttl">Add instance</h3>
+    <div class="f"><label>TITLE</label><input data-ia="t" placeholder="orders · main"></div>
+    <div class="f"><label>URL</label><input data-ia="u" placeholder="https://192.0.2.1:8440"></div>
+    <div class="row2">
+      <div class="f"><label>LOGIN</label><input data-ia="l" autocomplete="off" spellcheck="false"></div>
+      <div class="f"><label>PASSWORD</label><input data-ia="p" type="password" autocomplete="off"></div>
+    </div>
+    <div class="iverdict"><button class="btn" type="button" data-iact="check">Check</button><span id="iverdict">— verifies the login:password against that box</span></div>
+    <div class="ifoot"><button class="btn danger del" type="button" data-iact="del">Delete</button><button class="btn" type="button" data-iact="cancel">Cancel</button><button class="btn pri" type="button" data-iact="save">Save</button></div>
+  </div></div>
+
 <main id="main">
   <div id="topbar">
     <button id="menubtn" class="iconbtn" type="button" title="Sessions" aria-label="Sessions">☰</button>
     <span id="ttl"></span>
-    <div class="seg hidden" id="modeseg"><button type="button" data-m="chat">Chat</button><button type="button" data-m="console">Console</button><button type="button" data-m="term" title="A shell (bash) in this session's folder">Terminal</button><button type="button" data-m="files" title="Files in this session's folder">Files</button><button type="button" data-m="code" class="hidden" title="VS Code in this session's folder">VS Code</button><button type="button" data-m="web" class="hidden" title="The box's own browser (Chromium), shared by all sessions; Claude can use it too">Browser</button></div>
+    <div class="seg hidden" id="modeseg"><button type="button" data-m="chat">Chat</button><button type="button" data-m="console">Console</button><button type="button" data-m="term" title="A shell (bash) in this session's folder">Terminal</button><button type="button" data-m="files" title="Files in this session's folder">Files</button><button type="button" data-m="pr" title="Pull requests of this session">PR</button><button type="button" data-m="code" class="hidden" title="VS Code in this session's folder">VS Code</button><button type="button" data-m="web" class="hidden" title="The box's own browser (Chromium), shared by all sessions; Claude can use it too">Browser</button></div>
     <a id="popout" class="iconbtn hidden" target="_blank" rel="noopener" title="Open the console in a new browser tab" aria-label="Open the console in a new browser tab">↗</a>
     <button id="rpbtn" class="iconbtn" type="button" title="Today: meetings, tasks, PRs, Slack" aria-label="Today panel">◧</button>
   </div>
   <div id="ctxbar" class="hidden" aria-label="This session's pull requests, Slack threads and Jira issues"></div>
   <div id="views">
     <div id="inboxv"><div class="iin" id="ibody"></div></div>
+    <div id="prv"></div>
     <div id="blank"><div class="inner">
       <div class="fhead"><h2>Workspace</h2><span class="root" id="wsroot"></span></div>
       <!-- tasks are listed as folders under tasks/ in the file list below; this stays as the data holder -->
@@ -2013,13 +2137,14 @@ function activate(key){
   if(BFRAME) BFRAME.classList.toggle('on', !!p.wview);
   if(BSW && !p.wview) BSW.classList.add('hidden');
   if(p.wview) browserShow(p);
-  Object.keys(PANES).forEach(function(k){ var q=PANES[k], vis=k===key && !p.fview && !p.tview && !p.cview && !p.wview;
+  Object.keys(PANES).forEach(function(k){ var q=PANES[k], vis=k===key && !p.fview && !p.tview && !p.cview && !p.wview && !p.prview;
     if(q.cframe) q.cframe.classList.toggle('on', k===key && !!p.cview && !p.fview && !p.tview && !p.wview);
     if(q.el) q.el.classList.toggle('on', vis && q.mode==='chat');
     if(q.iframe) q.iframe.classList.toggle('on', vis && q.mode==='console');
     if(q.tframe) q.tframe.classList.toggle('on', k===key && !!p.tview && !p.cview && !p.wview); });
   $('blank').classList.add('hidden');
   if(p.fview) fmShowFor(p); else $('fmhost').classList.remove('on');
+  prRender(p);
   evict(); syncUrl(); renderList(true); renderTop(); artRender();
   ctxRender(); ctxLoad(p);
   $('app').classList.remove('drawer');
@@ -2027,7 +2152,7 @@ function activate(key){
 }
 function focusActive(){
   var p=PANES[ACTIVE]; if(!p) return;
-  if(p.fview) return;
+  if(p.fview||p.prview) return;
   if(p.wview){ try{ BFRAME.contentWindow.focus(); BFRAME.contentWindow.cbBrowser.focus(); }catch(e){} return; }
   if(p.cview){ try{ p.cframe.contentWindow.focus(); }catch(e){} return; }
   if(p.tview){ try{ var tw=p.tframe.contentWindow; tw.focus(); var tt=tw.document.querySelector('.xterm-helper-textarea'); if(tt) tt.focus(); }catch(e){} return; }
@@ -2124,7 +2249,7 @@ function ctxLoad(p){
   if(!p || (!p.token && !p.cwd) || p.ctxBusy) return;
   p.ctxBusy=true;
   fetch('context?'+(p.token?'id='+encodeURIComponent(p.token):'cwd='+encodeURIComponent(p.cwd))).then(function(r){ return r.ok?r.json():null; })
-    .then(function(o){ p.ctxBusy=false; if(!o) return; p.ctx=o.items||[]; if(PANES[ACTIVE]===p) ctxRender(); }, function(){ p.ctxBusy=false; });
+    .then(function(o){ p.ctxBusy=false; if(!o) return; p.ctx=o.items||[]; if(PANES[ACTIVE]===p){ ctxRender(); if(p.prview) prRender(p); } }, function(){ p.ctxBusy=false; });
 }
 function ctxAgo(sec){ var d=Date.now()/1000-sec; return d<3600?Math.max(1,Math.round(d/60))+'m':d<86400?Math.round(d/3600)+'h':Math.round(d/86400)+'d'; }
 function ctxChip(it){
@@ -2187,7 +2312,7 @@ function ctxOpen(url){
     .then(function(r){ if(!r.ok) throw new Error(); return r.json(); })
     .then(function(o){ if(o && o.key){ p.bshared=o.key==='shared'; BSHOWN=o.key; browserShow(p); } })
     .catch(function(){ window.open(url, '_blank', 'noopener'); });
-  p.wview=true; p.fview=false; p.tview=false; p.cview=false; activate(p.key);
+  p.wview=true; p.fview=false; p.tview=false; p.cview=false; p.prview=false; activate(p.key);
 }
 var CTX_URL=/^https:\/\/(github\.com\/[^/]+\/[^/]+\/pull\/\d+|[\w-]+\.slack\.com\/archives\/|[\w-]+\.atlassian\.net\/browse\/)/;
 $('ctxbar').addEventListener('click', function(e){
@@ -4218,6 +4343,301 @@ function onEvent(p, o){
   }
 }
 
+// ======================= PR tab =======================
+// The session's pull requests (web-prs.js on the server): chips built from the context strip
+// data (p.ctx), one PR per page - status pills, review threads, file diffs with lazily fetched
+// patches, viewed checkboxes in localStorage. Read-only: actions stay behind "Open on GitHub".
+var prsSess=null, prSel=null, prData=null, prErr='', prFiles=null, prPatch={}, prFilesOpen={};
+function prList(p){ return ((p&&p.ctx)||[]).filter(function(it){ return it&&it.kind==='pr'&&it.url; }); }
+function prViewedArr(){ try{ var a=JSON.parse(localStorage.getItem('cb-prviewed:'+(prSel||''))||'[]'); return Array.isArray(a)?a:[]; }catch(e){ return []; } }
+function prSaveViewed(a){ try{ localStorage.setItem('cb-prviewed:'+(prSel||''), JSON.stringify(a)); }catch(e){} }
+function prBadge(st){
+  var cls={open:'ok',draft:'',merged:'tint',closed:'bad'}[st]||'';
+  return '<span class="pill '+cls+'">'+esc({open:'Open',draft:'Draft',merged:'Merged',closed:'Closed'}[st]||String(st||'PR'))+'</span>';
+}
+function prChecksPill(cks){
+  var bad=0,pend=0,ok=0;
+  (cks||[]).forEach(function(c){ if(c.state==='pending') pend++; else if(c.conclusion&&/FAILURE|ERROR|CANCELLED|TIMED_OUT|ACTION_REQUIRED/.test(c.conclusion)) bad++; else ok++; });
+  var h='';
+  if(bad) h+='<span class="pill bad">✗ '+bad+' check'+(bad>1?'s':'')+'</span>';
+  if(ok) h+='<span class="pill ok">✓ '+ok+'</span>';
+  if(pend) h+='<span class="pill warn">⏳ '+pend+'</span>';
+  return h;
+}
+function prDiffText(patch){
+  return patch.split('\n').map(function(l){
+    var cls=l.slice(0,1)==='+'?'add':l.slice(0,1)==='-'?'del':l.slice(0,2)==='@@'?'hunk':'ctx';
+    return '<div class="dl '+cls+'"><span class="no"></span><span class="tx">'+esc(l)+'</span></div>';
+  }).join('');
+}
+function prFileBody(f){
+  if(!f.hasPatch) return '<div style="color:var(--mute);font:12px var(--sans);padding:6px">No text patch (binary or too large) - open it on GitHub.</div>';
+  var p=prPatch[f.path]||{s:'load'};
+  if(p.s==='err') return '<div style="color:var(--bad);font:12px var(--sans);padding:6px">Patch failed to load - try Refresh.</div>';
+  if(p.s!=='ok') return '<div class="prload">Loading patch…</div>';
+  return '<div class="diff">'+prDiffText(p.patch)+'</div>';
+}
+function prFilesHtml(){
+  var v=prViewedArr();
+  var head='<div class="sec">Files changed'+(prFiles?' <span class="pill">'+v.length+' of '+prFiles.list.length+' viewed</span>'.replace('0 of 0','0 of 0')+(prFiles.truncated?' <span class="pill warn">300+ files</span>':''):' <span class="pill">…</span>')+'</div>';
+  if(!prFiles) return head+'<div class="prload">Loading files…</div>';
+  var h=head;
+  prFiles.list.forEach(function(f){
+    var open=!!prFilesOpen[f.path];
+    if(open&&f.hasPatch&&!prPatch[f.path]) prFile(f.path);   // threads' files open pre-loaded
+    h+='<div class="fa'+(open?' open':'')+'"><div class="fah" data-fah="'+esc(f.path)+'"><span class="car">▶</span>'+esc(f.path)+
+      '<span class="fstat" style="color:var(--ok)">+'+f.additions+'</span><span class="fstat" style="color:var(--bad);margin-left:0">−'+f.deletions+'</span>'+
+      '<label class="pvw"><input type="checkbox" data-pvw="'+esc(f.path)+'"'+(v.indexOf(f.path)>=0?' checked':'')+'>viewed</label></div>'+
+      '<div class="fb">'+(open?prFileBody(f):'')+'</div></div>';
+  });
+  return h;
+}
+function prThreads(data){
+  var th=(data.threads||[]).slice().sort(function(a,b){ return (a.resolved?1:0)-(b.resolved?1:0); });
+  if(!th.length) return '';
+  var h='';
+  th.forEach(function(t){
+    h+='<div class="thr'+(t.resolved?' res':'')+'"><div class="thrhead">'+(t.resolved?'<span class="tres">✔ Resolved</span>':'<span class="topen">Unresolved</span>')+
+      '<span style="font-family:var(--mono);font-size:11.5px">'+esc(t.path)+(t.line?':'+t.line:'')+(t.outdated?' · outdated':'')+'</span>'+
+      '<span style="margin-left:auto;color:var(--mute)">'+t.comments.length+'</span></div>';
+    t.comments.forEach(function(c){ h+='<div class="thrc"><b>'+esc(c.by)+'</b> '+esc(c.body)+(c.at?' <span style="color:var(--mute);font-size:11.5px">'+esc(String(c.at).slice(0,10))+'</span>':'')+'</div>'; });
+    h+='</div>';
+  });
+  return h;
+}
+function prCard(data){
+  var unres=(data.threads||[]).filter(function(t){ return !t.resolved; }).length;
+  var h='<div class="pcard"><div class="pchead">'+prBadge(data.state)+'<span class="pcttl">'+esc(data.title)+'</span>'+
+    '<span class="pcmeta">№'+data.number+' · '+esc(data.owner+'/'+data.repo)+' · <span class="mo">'+esc(data.head)+'</span> → <span class="mo">'+esc(data.base)+'</span> · '+data.commits+' commit'+(data.commits===1?'':'s')+'</span></div>';
+  h+='<div class="pcbody">';
+  if(data.mergeable==='CONFLICTING') h+='<div class="conflict">⛔ This branch has conflicts that must be resolved with '+esc(data.base)+'.</div>';
+  h+='<div class="pills">'+prChecksPill(data.checks)+
+    (unres?'<span class="pill warn">💬 '+unres+' unresolved</span>':'<span class="pill">💬 '+(data.threads||[]).length+' comment'+((data.threads||[]).length===1?'':'s')+'</span>')+
+    (data.mergeable==='CONFLICTING'?'<span class="pill bad">⛔ conflict</span>':'')+
+    (data.reviewers||[]).map(function(rv){ return '<span class="pill">'+(rv.state==='approved'?'<span style="color:var(--ok)">✓</span> ':rv.state==='changes'?'<span style="color:var(--bad)">✗</span> ':'⏳ ')+esc(rv.login)+'</span>'; }).join('')+
+    '</div>';
+  if(data.body) h+='<div class="pdesc">'+esc(data.body)+'</div>';
+  h+='</div></div>';
+  var th=prThreads(data);
+  if(th) h+='<div class="sec">Discussion</div>'+th;
+  h+=prFilesHtml();
+  h+='<div class="pfoot"><button class="btn" data-act="refresh">⟳ Refresh</button><button class="btn" data-act="gh">Open on GitHub ↗</button><button class="btn" data-act="allviewed">Mark all viewed</button></div>';
+  if(prErr) h='<div class="conflict" style="border-color:var(--line);background:var(--hover);color:var(--slate)">'+esc(prErr)+'</div>'+h;
+  return h;
+}
+function prRender(p){
+  if(prsSess!==ACTIVE){ prsSess=ACTIVE; prSel=null; prData=null; prErr=''; prFiles=null; prPatch={}; prFilesOpen={}; }
+  var v=$('prv');
+  if(!p||!p.prview){ v.classList.remove('on'); return; }
+  v.classList.add('on');
+  var items=prList(p), h='';
+  if(!items.length){ v.innerHTML=p.ctxBusy?'<div class="prload">Loading…</div>':'<div class="prempty">No pull requests in this session yet</div>'; v.dataset.sig=''; return; }
+  if(prSel && !items.some(function(it){ return it.url===prSel; })){ prSel=null; prData=null; prErr=''; prFiles=null; prPatch={}; prFilesOpen={}; }
+  if(!prSel && items.length===1) prSel=items[0].url;
+  h='<div class="prchips">'+items.map(function(it){
+    return '<span class="pchip'+(it.url===prSel?' on':'')+'" data-pchip="'+esc(it.url)+'" title="'+esc(it.title||it.url)+'">'+prBadge(it.state)+' '+esc(it.title||('#'+(it.number||'')))+'</span>';
+  }).join('')+'</div>';
+  if(prSel){ h+=prData?prCard(prData):'<div class="prload">'+esc(prErr||'Loading…')+'</div>'; }
+  else h+='<div class="prhint">Pick a pull request above</div>';
+  if(v.dataset.sig!==h){ v.dataset.sig=h; v.innerHTML=h; }
+}
+function prFile(path){
+  if(prPatch[path]) return;
+  prPatch[path]={s:'load'};
+  fetch('/pr/view/files?url='+encodeURIComponent(prSel)+'&file='+encodeURIComponent(path))
+    .then(function(r){ return r.json(); })
+    .then(function(o){
+      if(o&&o.file&&o.file.hasPatch) prPatch[path]={s:'ok',patch:o.file.patch||''};
+      else prPatch[path]={s:'err'};
+      prRender(PANES[ACTIVE]);
+    })
+    .catch(function(){ prPatch[path]={s:'err'}; prRender(PANES[ACTIVE]); });
+}
+function prLoadFiles(){
+  prFiles=null; prPatch={};
+  fetch('/pr/view/files?url='+encodeURIComponent(prSel))
+    .then(function(r){ return r.json(); })
+    .then(function(o){ prFiles=(o&&o.files)||{list:[],truncated:false}; prRender(PANES[ACTIVE]); })
+    .catch(function(){ prFiles={list:[],truncated:false}; prRender(PANES[ACTIVE]); });
+}
+function prOpen(url, refresh, tries){
+  tries=tries||0; prErr='';
+  fetch('/pr/view?url='+encodeURIComponent(url)+(refresh?'&refresh=1':''))
+    .then(function(r){ return r.json(); })
+    .then(function(o){
+      if(o&&o.data){
+        prData=o.data; prErr=''; prFiles=null; prPatch={}; prFilesOpen={};
+        (prData.threads||[]).forEach(function(t){ if(!t.resolved&&t.path) prFilesOpen[t.path]=true; });
+        prLoadFiles();
+      } else if(o&&o.error==='no data yet'&&url===prSel&&tries<15){
+        setTimeout(function(){ if(url===prSel&&prsSess===ACTIVE) prOpen(url,refresh,tries+1); }, 1200);
+        return;                                   // the first call always misses: the cache warms up
+      } else prErr=(o&&o.error)||'Failed to load the pull request';
+      prRender(PANES[ACTIVE]);
+    })
+    .catch(function(){ prErr='Failed to load the pull request'; prRender(PANES[ACTIVE]); });
+}
+$('prv').addEventListener('click', function(e){
+  if(e.target.closest('.pvw')) return;                      // the checkbox has its own handler
+  var chip=e.target.closest('[data-pchip]');
+  if(chip){ prSel=chip.getAttribute('data-pchip'); prData=null; prErr=''; prFiles=null; prPatch={}; prFilesOpen={}; prRender(PANES[ACTIVE]); prOpen(prSel); return; }
+  var fah=e.target.closest('[data-fah]');
+  if(fah){
+    var path=fah.getAttribute('data-fah');
+    prFilesOpen[path]=!prFilesOpen[path];
+    if(prFilesOpen[path]){ var f=(prFiles&&prFiles.list||[]).filter(function(x){ return x.path===path; })[0]; if(f&&f.hasPatch) prFile(path); }
+    prRender(PANES[ACTIVE]); return;
+  }
+  var act=e.target.closest('[data-act]');
+  if(act){
+    var a=act.getAttribute('data-act');
+    if(a==='refresh') prOpen(prSel, true);
+    else if(a==='gh') window.open(prSel,'_blank','noopener');
+    else if(a==='allviewed'){ prSaveViewed(((prFiles&&prFiles.list)||[]).map(function(f){ return f.path; })); prRender(PANES[ACTIVE]); }
+  }
+});
+$('prv').addEventListener('change', function(e){
+  var cb=e.target.closest('[data-pvw]');
+  if(!cb) return;
+  var path=cb.getAttribute('data-pvw'), v=prViewedArr(), i=v.indexOf(path);
+  if(cb.checked&&i<0) v.push(path);
+  if(!cb.checked&&i>=0) v.splice(i,1);
+  prSaveViewed(v); prRender(PANES[ACTIVE]);
+});
+// ======================= instances switcher =======================
+// The boxes this user runs side by side (different ports, different projects). The chip in the
+// sidebar header shows the current one; the panel lists them all; the dialog stores title, url,
+// login and password (plain text in localStorage - LAN boxes, the user knows) and can Check the
+// credentials against the other box's /auth/state (CORS: web-sidecar.js allows it). Read-only
+// toward other boxes: nothing here but that one GET.
+var INSTS=[];
+function instLoad(){ try{ var a=JSON.parse(localStorage.getItem('cb-instances')||'[]'); INSTS=Array.isArray(a)?a:[]; }catch(e){ INSTS=[]; } }
+function instSave(){ try{ localStorage.setItem('cb-instances', JSON.stringify(INSTS)); }catch(e){} }
+function instCur(){
+  var me=location.origin;
+  return INSTS.filter(function(x){
+    try{ return x.u && new URL(x.u, location.href).origin===me; }catch(e){ return false; }
+  })[0];
+}
+function instStatus(x){ return x.ok==='ok'?'ok':x.ok==='bad'?'bad':'q'; }
+function instSelfEntry(){ var u=location.origin; return INSTS.filter(function(x){ try{ return x.u&&new URL(x.u,location.href).origin===u; }catch(e){ return false; } })[0]; }
+function selfTitle(){ var e=instSelfEntry(); return (e&&e.t)||location.host||'claude-box'; }
+function instRender(){
+  var cur=instCur();
+  $('instname').textContent=cur?(cur.t||cur.u):selfTitle();
+  var self=instSelfEntry();
+  var rows=INSTS.slice();
+  if(!self) rows.unshift({ t:selfTitle(), u:location.origin, selfOnly:true });
+  var h='';
+  rows.forEach(function(x){
+    var isSelf=x.selfOnly||x.u===location.origin;
+    var idx=x.selfOnly?-1:INSTS.indexOf(x);
+    var isCur=(cur&&cur===x)||(!cur&&isSelf);
+    h+='<div class="inst"'+(isSelf?' data-icur="1"':'')+' data-i="'+(x.selfOnly?-1:idx)+'" title="'+esc(x.u||'')+'"><span class="dot '+instStatus(x)+'"></span><div class="col"><div class="nm">'+esc(x.t||x.u||'')+'</div><div class="ur">'+esc((x.u||'').replace(/^https?:\/\//,''))+'</div></div>'+
+      (isCur?'<span class="cur">this</span>':'<span class="cur" style="display:none"></span>')+'<span class="pen" data-iedit="'+(isSelf?'M':idx)+'">✎</span></div>';
+  });
+  h+='<div class="add" data-iadd="1">＋ Add instance</div>';
+  h+='<div class="irow2"><span data-imanage="1">Manage</span><span data-iexp="1" title="Copy the list to the clipboard">Export</span><span data-iimp="1" title="Paste a list copied from another box">Import</span><span class="istat" id="istat"></span></div>';
+  var p=$('ipop'); if(p.dataset.sig!==h){ p.dataset.sig=h; p.innerHTML=h; }
+}
+function instOpen(){ $('ipop').classList.add('on'); $('instbtn').classList.add('open','on'); instRender(); }
+function instClose(){ $('ipop').classList.remove('on'); $('instbtn').classList.remove('open','on'); }
+function instToggle(){ if($('ipop').classList.contains('on')) instClose(); else instOpen(); }
+$('instbtn').addEventListener('click', function(e){ e.stopPropagation(); instToggle(); });
+document.addEventListener('click', function(e){
+  if(!e.target.closest('#ipop') && !e.target.closest('#instbtn') && !e.target.closest('#instadlg')) instClose();
+});
+document.addEventListener('keydown', function(e){ if(e.key==='Escape'){ if($('instadlg').classList.contains('on')) instDlgClose(); else instClose(); } });
+$('ipop').addEventListener('click', function(e){
+  var ed=e.target.closest('[data-iedit]');
+  if(ed){ e.stopPropagation(); var v=ed.getAttribute('data-iedit'); if(v==='M') instManage(); else instDialog(+v); return; }
+  if(e.target.closest('[data-imanage]')){ instManage(); return; }
+  if(e.target.closest('[data-iadd]')){ instDialog(-1); return; }
+  if(e.target.closest('[data-iexp]')){ instExport(); return; }
+  if(e.target.closest('[data-iimp]')){ instImport(); return; }
+  var row=e.target.closest('.inst');
+  if(row){ var xi=+row.getAttribute('data-i'); var x=INSTS[xi]; if(xi<0||!x||!x.u) return;
+    if(e.ctrlKey||e.metaKey) window.open(x.u,'_blank','noopener'); else location.href=x.u; }
+});
+function instStat(t){ var s=$('istat'); if(s) s.textContent=t||''; }
+function instDialog(i, manageCur){   // i=-1: add, else edit INSTS[i]; manageCur: this box
+  var x=i>=0?(INSTS[i]||{}):{};
+  var isCur=!!manageCur;
+  $('instdlgttl').textContent=isCur?'This box':(i>=0?'Edit instance':'Add instance');
+  $('instadlg').classList.add('on');
+  $('instadlg').dataset.edit=String(i);
+  $('instadlg').dataset.cur=isCur?'1':'';
+  $('instadlg').querySelector('[data-ia="t"]').value=x.t||'';
+  var uf=$('instadlg').querySelector('[data-ia="u"]');
+  uf.value=isCur?location.origin:(x.u||'');
+  if(isCur) uf.disabled=true; else uf.disabled=false;   // the own origin is not a editable field
+  $('instadlg').querySelector('[data-ia="l"]').value=x.l||'';
+  $('instadlg').querySelector('[data-ia="p"]').value=x.p||'';
+  $('instadlg').querySelector('[data-iact="del"]').classList.toggle('hidden', isCur);
+  $('iverdict').textContent='— verifies the login:password against that box';
+}
+function instManage(){   // the current box: a title, optional credentials for Check, no delete
+  var e=instSelfEntry();
+  instDialog(e?INSTS.indexOf(e):-1, true);
+}
+function instDlgClose(){ $('instadlg').classList.remove('on'); }
+function instCheck(){
+  var q=function(n){ return $('instadlg').querySelector('[data-ia="'+n+'"]').value; };
+  var u=q('u').replace(/\/+$/,''), l=q('l'), p=q('p'), v=$('iverdict');
+  if(!u){ v.textContent='Enter the URL first.'; return; }
+  v.textContent='Checking…';
+  fetch(u+'/auth/state', { headers:{ Authorization:'Basic '+btoa(unescape(encodeURIComponent(l+':'+p))) } })
+    .then(function(r){ return r.json().then(function(o){ return { code:r.status, o:o }; }, function(){ return { code:r.status, o:null }; }); })
+    .then(function(rs){
+      if(rs.code===200 && rs.o && rs.o.configured===false) v.textContent='reachable, no login required on that box';
+      else if(rs.code===200) v.textContent='✓ login and password work';
+      else v.textContent='✗ the box rejected these credentials';
+    })
+    .catch(function(){ v.textContent='✗ unreachable (update the other box)'; });
+}
+function instDlgSave(){
+  var i=+$('instadlg').dataset.edit, isCur=$('instadlg').dataset.cur==='1';
+  var q=function(n){ return $('instadlg').querySelector('[data-ia="'+n+'"]').value; };
+  var u=isCur?location.origin:q('u').trim();
+  if(!u){ $('iverdict').textContent='Enter the URL first.'; return; }
+  if(!isCur){ try{ var pu=new URL(u); if(pu.protocol!=='http:'&&pu.protocol!=='https:') throw new Error('scheme'); }catch(e){ $('iverdict').textContent='URL must start with http:// or https://'; return; } }
+  var x={ t:q('t').trim()||u.replace(/^https?:\/\//,''), u:u, l:q('l'), p:q('p') };
+  if(i>=0){ x.ok=INSTS[i]&&INSTS[i].ok; INSTS[i]=x; } else INSTS.push(x);
+  instSave(); instRender(); instDlgClose();
+}
+function instDlgDel(){
+  if($('instadlg').dataset.cur==='1') return;   // the current box cannot be deleted from its own list
+  var i=+$('instadlg').dataset.edit;
+  if(i>=0){ INSTS.splice(i,1); instSave(); instRender(); }
+  instDlgClose();
+}
+$('instadlg').addEventListener('click', function(e){
+  if(e.target.id==='instadlg'){ instDlgClose(); return; }
+  var a=e.target.closest('[data-iact]');
+  if(!a) return;
+  var act=a.getAttribute('data-iact');
+  if(act==='check') instCheck(); else if(act==='del') instDlgDel(); else if(act==='cancel') instDlgClose(); else if(act==='save') instDlgSave();
+});
+function instExport(){
+  navigator.clipboard.writeText(JSON.stringify({ instances: INSTS }, null, 1))
+    .then(function(){ instStat('Copied '+INSTS.length+' — paste on another box via Import'); },
+          function(){ instStat('Clipboard is not available here'); });
+}
+function instImport(){
+  navigator.clipboard.readText()
+    .then(function(txt){
+      try{
+        var o=JSON.parse(txt||'{}'), a=Array.isArray(o)?o:(o.instances||[]);
+        if(!Array.isArray(a)) throw new Error('bad');
+        var added=0;
+        a.filter(function(x){ return x&&x.u; }).forEach(function(x){
+          if(!INSTS.some(function(y){ return y.u===x.u; })){ INSTS.push(x); added++; }
+        });
+        instSave(); instRender(); instStat('Imported '+added+' new, kept '+INSTS.length);
+      }catch(e){ instStat('Nothing to import — copy a list on another box first'); }
+    }, function(){ instStat('Clipboard is not available here'); });
+}
+instLoad(); instRender();
 // ======================= top bar =======================
 function renderTop(){
   var p=PANES[ACTIVE], ttl=$('ttl'), pop=$('popout'), seg=$('modeseg');
@@ -4233,10 +4653,10 @@ function renderTop(){
   ttl.innerHTML=esc(name)+((s&&s.cwd)||p.cwd ? '<span class="cwd">'+esc((s&&s.cwd)||p.cwd)+'</span>' : '');
   seg.classList.remove('hidden');
   [].forEach.call(seg.querySelectorAll('button'), function(b){
-    b.classList.toggle('on', p.fview ? b.dataset.m==='files' : p.tview ? b.dataset.m==='term' : p.cview ? b.dataset.m==='code' : p.wview ? b.dataset.m==='web' : b.dataset.m===p.mode);
+    b.classList.toggle('on', p.fview ? b.dataset.m==='files' : p.tview ? b.dataset.m==='term' : p.cview ? b.dataset.m==='code' : p.wview ? b.dataset.m==='web' : p.prview ? b.dataset.m==='pr' : b.dataset.m===p.mode);
     if(b.dataset.m==='code') b.classList.toggle('hidden', !CODE_ON);
     if(b.dataset.m==='web'){ b.classList.toggle('hidden', !BROWSER_ON); b.disabled=false; return; }
-    b.disabled = (b.dataset.m==='files'||b.dataset.m==='term'||b.dataset.m==='code') ? !((s&&s.cwd)||p.cwd) : !!p.switching || (b.dataset.m==='console' ? !p.token : !CHAT_ON);
+    b.disabled = (b.dataset.m==='files'||b.dataset.m==='term'||b.dataset.m==='code') ? !((s&&s.cwd)||p.cwd) : !!p.switching || (b.dataset.m==='console'||b.dataset.m==='pr' ? !p.token : !CHAT_ON);
   });
   var t=name;
   if(p.mode==='console' && p.iframe){ try{ t=p.iframe.contentDocument.title||name; }catch(e){} }
@@ -4249,11 +4669,12 @@ function renderTop(){
 }
 $('modeseg').addEventListener('click', function(e){
   var b=e.target.closest('button'); var p=PANES[ACTIVE]; if(!b||!p||b.disabled) return;
-  if(b.dataset.m==='files'){ p.fview=true; p.tview=false; p.cview=false; p.wview=false; activate(p.key); return; }
-  if(b.dataset.m==='term'){ p.tview=true; p.fview=false; p.cview=false; p.wview=false; activate(p.key); return; }
-  if(b.dataset.m==='code'){ p.cview=true; p.fview=false; p.tview=false; p.wview=false; activate(p.key); return; }
-  if(b.dataset.m==='web'){ p.wview=true; p.fview=false; p.tview=false; p.cview=false; activate(p.key); return; }
-  var was=p.fview||p.tview||p.cview||p.wview; p.fview=false; p.tview=false; p.cview=false; p.wview=false;
+  if(b.dataset.m==='pr'){ p.prview=true; p.fview=false; p.tview=false; p.cview=false; p.wview=false; activate(p.key); return; }
+  if(b.dataset.m==='files'){ p.fview=true; p.tview=false; p.cview=false; p.wview=false; p.prview=false; activate(p.key); return; }
+  if(b.dataset.m==='term'){ p.tview=true; p.fview=false; p.cview=false; p.wview=false; p.prview=false; activate(p.key); return; }
+  if(b.dataset.m==='code'){ p.cview=true; p.fview=false; p.tview=false; p.wview=false; p.prview=false; activate(p.key); return; }
+  if(b.dataset.m==='web'){ p.wview=true; p.fview=false; p.tview=false; p.cview=false; p.prview=false; activate(p.key); return; }
+  var was=p.fview||p.tview||p.cview||p.wview||p.prview; p.fview=false; p.tview=false; p.cview=false; p.wview=false; p.prview=false;
   if(b.dataset.m==='console'){ if(p.mode==='console') activate(p.key); else { if(was) activate(p.key); toConsole(p); } }
   else if(p.mode==='chat') activate(p.key); else toChat(p);
 });
@@ -5387,6 +5808,33 @@ function loadRecentJira(){
     if(o.refreshing && $('taskd').classList.contains('on')) TD.poll=setTimeout(loadRecentJira, 3000);
   }).catch(function(){});
 }
+// the box's ssh-agent (web-ssh.js): when git signs with an ssh key that is not unlocked yet, the
+// sidebar shows "Unlock signing key"; one passphrase per box start serves every session
+var SSHST=null;
+function sshCheck(){
+  fetch('ssh/status').then(function(r){ return r.json(); }).then(function(s){
+    SSHST=s; $('sshbtn').classList.toggle('hidden', !(s&&s.needed));
+  }).catch(function(){});
+}
+function sshOpen(){
+  $('sshkey').textContent='~/.ssh/'+((SSHST&&SSHST.key)||'id_ed25519');
+  $('ssherr').textContent=''; $('sshpass').value=''; $('sshd').classList.add('on'); $('sshpass').focus();
+}
+function sshClose(){ $('sshd').classList.remove('on'); $('sshpass').value=''; }
+$('sshbtn').addEventListener('click', sshOpen);
+$('sshcancel').addEventListener('click', sshClose);
+$('sshd').addEventListener('keydown', function(e){ if(e.key==='Escape') sshClose(); if(e.key==='Enter'){ e.preventDefault(); sshUnlock(); } });
+// a masked text field outside a <form>: no browser or password manager offers to save the passphrase
+$('sshgo').addEventListener('click', sshUnlock);
+function sshUnlock(){
+  var go=$('sshgo'); if(go.disabled) return; go.disabled=true; $('ssherr').textContent='';
+  fetch('ssh/unlock',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({passphrase:$('sshpass').value})})
+    .then(function(r){ return r.json().then(function(o){ if(!r.ok) throw new Error(o.error||'failed'); return o; }); })
+    .then(function(s){ SSHST=s; $('sshbtn').classList.toggle('hidden', !s.needed); sshClose(); })
+    .catch(function(err){ $('ssherr').textContent=err.message; $('sshpass').select(); })
+    .then(function(){ go.disabled=false; });
+}
+sshCheck(); setInterval(sshCheck, 60000);
 function closeTaskDialog(){ $('taskd').classList.remove('on'); clearTimeout(TD.timer); clearTimeout(TD.poll); }
 function tdRow(i){
   return '<button type="button" class="jrow" data-tact="pick" data-key="'+esc(i.key||'')+'" data-title="'+esc(i.title||'')+'" data-url="'+esc(i.url||'')+'" data-status="'+esc(i.status||'')+'">'+
